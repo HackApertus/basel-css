@@ -3,8 +3,8 @@
 A deeper write-up than the README: what you built, how it works, and what the
 numbers say.
 
-- **Challenge partner:** SFS
-- **Challenge:** SFS Product Knowledge Assistant - Trusted answers from technical product documentation
+- **Challenge partner:** CSS
+- **Challenge:** Voicebot for Swiss Health Insurance Customers
 - **Event:** On-site Basel
 - **Team:** `team name` — `member`, `member`, `member`
 - **Demo:** `link to video`
