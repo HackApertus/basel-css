@@ -1,4 +1,4 @@
-# Hack Apertus Basel — Challenge Partner: SFS
+# Hack Apertus Basel — Challenge Partner: CSS
 
 `team name`
 
@@ -11,8 +11,8 @@ The submission must comply with the [HackApertus T&C](https://hackapertus.ch/ter
 
 ## 🎯 The Challenge
 
-SFS Product Knowledge Assistant -
-Trusted answers from technical product documentation
+Voicebot for Swiss Health Insurance Customers
+The voicebot that helps customers understand the Swiss health insurance system, with sources and clarifying questions.
 
 ## 🔧 Resources & Tools
 
