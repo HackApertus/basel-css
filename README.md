@@ -12,6 +12,7 @@ The submission must comply with the [HackApertus T&C](https://hackapertus.ch/ter
 ## 🎯 The Challenge
 
 Voicebot for Swiss Health Insurance Customers
+
 The voicebot that helps customers understand the Swiss health insurance system, with sources and clarifying questions.
 
 ## 🔧 Resources & Tools
