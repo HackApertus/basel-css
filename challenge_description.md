@@ -63,7 +63,7 @@ The challenge provides or prepares:
 - A synthetic sample bill (Leistungsabrechnung) for the minimum scope.
 - A test set of 10 questions with expected voicebot behaviour (answer, clarify, refuse, refer), including ambiguous and unanswerable questions.
 - Synthetic voice examples, including Swiss German and French variants.
-- Formats: JSON, CSV or Markdown. Access and terms of use are communicated before the hackathon. No personal customer or health data.
+- Formats: Markdown. Access and terms of use are communicated before the hackathon. No personal customer or health data.
 
 ## Available APIs & Services
 
