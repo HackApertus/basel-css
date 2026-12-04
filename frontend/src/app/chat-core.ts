@@ -6,7 +6,8 @@ export type ReplyMode =
   | 'clarify'
   | 'guidance'
   | 'handoff'
-  | 'conversation';
+  | 'conversation'
+  | 'document';
 
 export interface Source {
   title: string;
@@ -18,6 +19,7 @@ export interface Reply {
   mode: ReplyMode;
   text: string;
   sources: Source[];
+  language?: Language;
 }
 
 export interface Message {

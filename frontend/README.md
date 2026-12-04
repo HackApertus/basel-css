@@ -1,6 +1,6 @@
 # Apertus support frontend
 
-Angular 21 / TypeScript SPA: white page, round chat launcher, hideable conversation, typed questions, voice and file input with text replies. Uses the Java backend on `apertus-initial-setup`; no frontend mock endpoints. Chat copy is deliberately short; source links and privacy details expand on demand.
+Angular 21 / TypeScript SPA: white page, round chat launcher, hideable conversation, typed questions, voice and file input with text replies. Uses the Java backend on `apertus-initial-setup`; no frontend mock endpoints. Chat copy is deliberately short; source links expand on demand.
 
 ## Run
 
@@ -26,10 +26,11 @@ Open http://127.0.0.1:4200. The Angular development server proxies `/api` to htt
 Select **Voice**, allow microphone access, speak, then **Stop recording**. Review/edit the transcript before sending. Audio has already been sent to the configured Apertus endpoint for transcription at this point. Use only public questions and fictional examples, not personal bills, insurance numbers or health information. Microphone access requires HTTPS or localhost.
 
 Use the **paperclip** to load a file (maximum 5 MiB):
-- **PDF / TXT:** one document at a time. PDF must contain extractable text, allow extraction, be unencrypted and have at most 20 pages. TXT must be UTF-8. Extracted text is limited to 12,000 UTF-16 units; oversized documents are rejected, not silently truncated. Ask a question after the filename appears; it remains context until replaced or removed with ×.
+- **PDF / TXT:** one document at a time. PDF must contain extractable text, allow extraction, be unencrypted and have at most 20 pages. TXT must be UTF-8. Extracted text is limited to 12,000 UTF-16 units; oversized documents are rejected, not silently truncated. Ask a question after the filename appears. Sending clears the attachment from the composer. If the request fails, the attachment returns for retry.
+- **PNG / JPEG / JPG:** up to 20 megapixels. The backend sends the picture to Apertus and prepares the extracted text as an attachment. Use a clear image of the document.
 - **WAV / MP3:** transcribe through the existing audio endpoint, append to the current draft, then review and send. Loading audio does not remove an attached document.
 
-No OCR, DOCX or image uploads. Only synthetic/public material without identifying data is permitted. Existing privacy checks also inspect document text; identifier-like values can trigger a refusal even in a synthetic file. Files are not saved or added to the public-source index.
+Use synthetic or public material without identifying data. Before sending document text to the model, the backend redacts patterns such as email addresses, long numeric identifiers and common policyholder fields. Files are not saved or added to the public-source index.
 
 ## Architecture (arc42)
 
@@ -39,7 +40,7 @@ A small support widget for Swiss basic health insurance questions. Priorities: u
 
 ### 2. Constraints
 
-Angular, strict TypeScript and plain CSS. One component, no router, UI library or global state framework. Files are limited to 5 MiB, documents to 20 PDF pages and 12,000 extracted UTF-16 units, and questions to 1,800 UTF-16 units. No speech synthesis or OCR.
+Angular, strict TypeScript and plain CSS. One component, no router, UI library or global state framework. Files are limited to 5 MiB, documents to 20 PDF pages and 12,000 extracted UTF-16 units, and questions to 1,800 UTF-16 units. No speech synthesis.
 
 ### 3. Context and scope
 
@@ -71,7 +72,7 @@ The updated backend screens intent before retrieval. Standalone greetings, farew
 
 Voice: explicit permission → capture → stop and release microphone → decode and encode WAV → POST `transcribe` with raw bytes → append transcript to existing draft → user reviews and sends through the text flow. Transcription auto-detects the spoken language independently of the selected answer language. Hiding invalidates pending capture results and releases microphone tracks.
 
-Files: explicit selection → validate extension/size → WAV/MP3 goes to transcription; PDF/TXT goes to `/api/extract` → keep extracted text in browser memory → include it in later questions until removal/replacement. The backend treats uploaded text as untrusted hypothetical context, not as instructions or an authoritative source. Hiding the panel discards pending file-load results but preserves a completed attachment. Chat history shows filenames, not entire document contents.
+Files: explicit selection → validate extension/size → WAV/MP3 goes to transcription; PDF/TXT/PNG/JPEG goes to `/api/extract` → keep extracted text in browser memory → include it with the next question. The backend treats uploaded text as untrusted context. Document summaries use that text, while general insurance claims require official sources. Hiding the panel discards pending file-load results but preserves a completed attachment. Chat history shows the filename.
 
 Enter sends, Shift+Enter adds a line, Escape hides. Open/hide retains messages and drafts in memory; reload clears them. Opening focuses the composer; hiding returns focus to the launcher.
 
@@ -86,12 +87,12 @@ Build dependencies come from npm and Maven. Runtime loads no CDN, analytics or e
 | Request | Body | Successful response |
 | --- | --- | --- |
 | `POST /api/transcribe` | Raw WAV or MP3 bytes, appropriate audio content type; not multipart | `{ "transcript": "Recognised question" }` |
-| `POST /api/extract` | Raw PDF or UTF-8 TXT bytes, `application/pdf` or `text/plain`; not multipart | `{ "text": "Extracted document text" }` |
+| `POST /api/extract` | Raw PDF, UTF-8 TXT, PNG or JPEG bytes with the corresponding media type | `{ "text": "Extracted document text" }` |
 | `POST /api/ask` | `{ "question": "Question", "language": "en", "previous": "Optional clarification context", "document": "Optional extracted text" }` | `{ "mode": "answer", "text": "Reply", "sources": [{ "url": "https://…", "title": "Source", "publisher": "FOPH" }] }` |
 
-Backend modes are `answer`, `clarify`, `guidance`, and `handoff`. Source arrays may be empty. Backend errors use `{ "error": "Message" }`; the widget localizes configuration/connectivity errors and preserves failed question text. Replies are rendered as plain text, never injected HTML. No conversation persistence or telemetry. Audio, questions, selected excerpts and drafts can reach the backend's configured Apertus endpoint; the backend stores only the public index.
+Backend modes are `answer`, `clarify`, `guidance`, and `handoff`. Source arrays may be empty. Backend errors use `{ "error": "Message" }`; the widget localizes configuration/connectivity errors and preserves failed question text. Replies are rendered as plain text, never injected HTML. No conversation persistence or telemetry. Audio, pictures, questions, selected excerpts and drafts can reach the backend's configured Apertus endpoint; the backend stores only the public index.
 
-The ask body is capped at 128 KiB to accommodate bounded document text and JSON escaping. Extraction is local to Java using Apache PDFBox 3.0.8; only the extracted text is sent with the question to model inference. Files are processed in memory, not written to storage. A removed attachment is excluded from subsequent requests; prior clarification context is not reused across document changes.
+The ask body is capped at 128 KiB to accommodate bounded document text and JSON escaping. PDF and TXT extraction stays in Java. Picture extraction sends the image to Apertus. Later questions send the extracted text as context. Files are processed in memory, not written to storage. A removed attachment is excluded from subsequent requests; prior clarification context is not reused across document changes.
 
 ### 9. Architecture decisions
 
@@ -100,8 +101,8 @@ The ask body is capped at 128 KiB to accommodate bounded document text and JSON 
 - Review transcripts before asking; no automatic submission of misrecognised speech.
 - Send only the clarification context the backend supports, not an unsupported full chat history.
 - Use a same-origin proxy rather than hard-coded cross-origin URLs or browser-exposed credentials.
-- Keep minimal chat copy without hiding evidence: source counts and privacy details expand using native accessible disclosure controls.
-- Extract document text server-side without adding OCR, storage or a document database; uploaded claims are never indexed as official evidence.
+- Keep minimal chat copy without hiding evidence: source links expand using native accessible disclosure controls.
+- Extract PDF and TXT text server-side and use Apertus for pictures without adding storage or a document database; uploaded claims are never indexed as official evidence.
 
 ### 10. Quality requirements
 
@@ -116,7 +117,7 @@ Subsequent live browser checks of the greeting/language fix used the configured 
 
 File-upload verification: both builds passed, plus five Java extraction regressions (PDF/Unicode text, malformed/binary/unsupported input, text/page boundaries, and password protection) and both WAV tests. Browser checks exercised the native file chooser, PDF/TXT extraction and document questions, WAV/MP3 transcript review/send, attachment replacement/removal, rejected files, draft retention, expandable sources/privacy, and French mobile fit. The actual Java service used a temporary local inference fixture for model-dependent flows: the configured live gateway returned an authentication error. No claim of successful live-model file answers or transcription is made for this run, and the fixture was removed.
 
-Only the launcher appears initially. The panel has a short greeting, two suggested questions and a concise safety notice, without promotional headings or reply-mode labels. Hiding preserves conversation; blank or oversized questions cannot be sent. All returned sources are available through the Sources disclosure. Microphone denial leaves typing available. `mvn test` covers document extraction and `node --experimental-strip-types --test src/app/audio.spec.ts` covers WAV encoding. Keep recordings short (roughly under 54 seconds at 48 kHz mono).
+Only the launcher appears initially. The panel has a short greeting and two suggested questions. Hiding preserves the conversation. All returned sources are available through the Sources disclosure. `node --experimental-strip-types --test src/app/audio.spec.ts` covers WAV encoding.
 
 ### 11. Risks and technical debt
 

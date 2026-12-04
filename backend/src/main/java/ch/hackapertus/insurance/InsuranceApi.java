@@ -47,8 +47,12 @@ final class InsuranceApi {
     @PostMapping("/extract")
     ResponseEntity<DocumentResponse> extract(HttpServletRequest request) throws IOException {
         byte[] document = readBody(request, MAX_FILE_BYTES);
-        return response(HttpStatus.OK,
-                new DocumentResponse(DocumentExtractor.extract(document, request.getContentType())));
+        String mediaType = DocumentExtractor.mediaType(request.getContentType());
+        String text = switch (mediaType) {
+            case "image/png", "image/jpeg" -> configuredAssistant().readImage(document, mediaType);
+            default -> DocumentExtractor.extract(document, mediaType);
+        };
+        return response(HttpStatus.OK, new DocumentResponse(text));
     }
 
     @PostMapping("/ask")

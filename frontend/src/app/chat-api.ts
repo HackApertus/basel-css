@@ -1,6 +1,6 @@
 import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
-import { firstValueFrom } from 'rxjs';
+import { firstValueFrom, timeout } from 'rxjs';
 import { API_CONFIG } from './api.config';
 import type { Language, Message, Reply, ReplyMode, Source } from './chat-core';
 
@@ -10,10 +10,16 @@ export type { Language, Message, Reply, ReplyMode, Source };
 export class ChatApi {
   private readonly http = inject(HttpClient);
 
-  ask(question: string, language: Language, previous?: string, document?: string): Promise<Reply> {
+  ask(question: string, context: {
+    language?: Language;
+    previous?: string;
+    previousAnswer?: string;
+    previousAnswerFromDocument?: boolean;
+    document?: string;
+  }): Promise<Reply> {
     return firstValueFrom(this.http.post<Reply>(
-      API_CONFIG.ask, { question, language, previous, document },
-    ));
+      API_CONFIG.ask, { question, ...context },
+    ).pipe(timeout(45_000)));
   }
 
   transcribe(audio: Blob): Promise<{ transcript: string }> {

@@ -4,13 +4,23 @@ import { ChatApi, Language, Message } from './chat-api';
 import {
   appendTranscriptToDraft,
   AttachedDocument,
-  getClarificationPrevious,
   MAX_QUESTION_LENGTH,
   validateAttachmentFile,
 } from './chat-core';
 import { HttpErrorResponse } from '@angular/common/http';
+import { TimeoutError } from 'rxjs';
 import { recordingToWav } from './audio';
 import { UI_TEXT } from './ui-text';
+
+const FILE_TYPES = new Map([
+  ['pdf', 'application/pdf'],
+  ['txt', 'text/plain'],
+  ['png', 'image/png'],
+  ['jpeg', 'image/jpeg'],
+  ['jpg', 'image/jpeg'],
+  ['wav', 'audio/wav'],
+  ['mp3', 'audio/mpeg'],
+]);
 
 @Component({
   selector: 'app-root',
@@ -19,6 +29,7 @@ import { UI_TEXT } from './ui-text';
   styleUrl: './app.css',
 })
 export class App implements OnDestroy {
+  readonly acceptedFiles = [...FILE_TYPES.keys()].map(extension => `.${extension}`).join(',');
   private readonly api = inject(ChatApi);
   private readonly composer = viewChild<ElementRef<HTMLTextAreaElement>>('composer');
   private readonly log = viewChild<ElementRef<HTMLElement>>('log');
@@ -38,7 +49,7 @@ export class App implements OnDestroy {
   private focusComposer = false;
   private renderedMessages = -1;
   private wasBusy = false;
-  private replyDocument: AttachedDocument | null | undefined = null;
+
 
   get ui() { return UI_TEXT[this.language]; }
 
@@ -78,7 +89,18 @@ export class App implements OnDestroy {
     this.launcher()?.nativeElement.focus();
   }
 
-  async send(text = this.draft): Promise<void> {
+  newChat(): void {
+    if (this.busy()) return;
+
+    this.cancelCapture();
+    this.messages.set([]);
+    this.document.set(null);
+    this.draft = '';
+    this.error.set('');
+    this.focusComposer = true;
+  }
+
+  async send(text = this.draft, language?: Language): Promise<void> {
     const question = text.trim();
     if (!question || this.busy() || this.recording()) return;
     if (question.length > MAX_QUESTION_LENGTH) {
@@ -87,19 +109,27 @@ export class App implements OnDestroy {
     }
     const history = this.messages();
     const document = this.document();
-    const previous = getClarificationPrevious(history, document, this.replyDocument);
+    const lastReply = history.at(-1);
+    const hasContext = lastReply?.role === 'assistant' && !document;
     this.error.set('');
     this.status.set('');
     this.draft = '';
+    this.document.set(null);
     this.messages.update(messages => [...messages, { role: 'user', text: question, fileName: document?.name }]);
     this.busy.set(true);
     try {
-      const reply = await this.api.ask(question, this.language, previous, document?.text);
-      this.replyDocument = document;
-      this.messages.update(messages => [...messages, { role: 'assistant', ...reply, language: this.language }]);
+      const reply = await this.api.ask(question, {
+        language,
+        previous: hasContext ? history.at(-2)?.text : undefined,
+        previousAnswer: hasContext ? lastReply?.text : undefined,
+        previousAnswerFromDocument: hasContext && lastReply?.mode === 'document' ? true : undefined,
+        document: document?.text,
+      });
+      this.messages.update(messages => [...messages, { role: 'assistant', ...reply }]);
     } catch (error) {
       this.messages.update(messages => messages.slice(0, -1));
       this.draft = question;
+      this.document.set(document);
       this.error.set(this.requestError(error, this.ui.sendError));
     } finally {
       this.busy.set(false);
@@ -131,14 +161,15 @@ export class App implements OnDestroy {
       this.error.set(this.ui.tooLarge);
       return;
     }
-    if (validation.issue === 'unsupported' || !validation.extension) {
+    const extension = file.name.split('.').at(-1)?.toLowerCase() ?? '';
+    const contentType = FILE_TYPES.get(extension);
+    if (!contentType) {
       this.error.set(this.ui.fileUnsupported);
       return;
     }
-    const extension = validation.extension;
     const id = ++this.captureId;
     this.busy.set(true);
-    const audio = extension === 'wav' || extension === 'mp3';
+    const audio = contentType.startsWith('audio/');
     this.status.set(audio ? this.ui.transcribing : this.ui.loadingFile);
     try {
       if (audio) {
@@ -148,7 +179,7 @@ export class App implements OnDestroy {
         this.draft = appendTranscriptToDraft(this.draft, result.transcript);
         this.status.set(this.ui.transcriptReady);
       } else {
-        const result = await this.api.extract(file, extension === 'pdf' ? 'application/pdf' : 'text/plain');
+        const result = await this.api.extract(file, contentType);
         if (id !== this.captureId) return;
         this.document.set({ name: file.name, text: result.text });
         this.status.set(this.ui.fileReady);
@@ -166,7 +197,6 @@ export class App implements OnDestroy {
 
   removeDocument(): void {
     this.document.set(null);
-    this.replyDocument = undefined;
     this.status.set('');
     this.error.set('');
     this.focusComposer = true;
@@ -244,6 +274,7 @@ export class App implements OnDestroy {
   }
 
   private requestError(error: unknown, fallback: string): string {
+    if (error instanceof TimeoutError) return this.ui.answerTimeout;
     if (error instanceof HttpErrorResponse) {
       if (error.status === 503) return this.ui.configurationError;
       if (error.status === 502 || error.status === 0) return this.ui.gatewayError;

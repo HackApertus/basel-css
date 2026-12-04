@@ -19,13 +19,10 @@ apertus/
 └── technical_report.md          # arc42 architecture & backend endpoint contract
 ```
 
-### Nested Git Repository Caveat
-`git status` at `/Users/mac/Documents/apertus` currently shows:
-- Modified: `frontend/src/app/app.ts`, `frontend/src/app/chat-api.ts`, `frontend/src/app/ui-text.ts`
-- Added: `frontend/src/app/chat-core.ts`
-- Untracked: `frontend-ar/`
-
-**Important:** `/Users/mac/Documents/apertus/frontend-ar/ar/.git` exists as an independent git repo inside `frontend-ar/ar/`. Before committing `frontend-ar/ar` into the parent `apertus` repository (on branch `apertus-initial-setup`), decide whether to remove `frontend-ar/ar/.git` so all files are tracked in the root repo cleanly.
+### Git Branches
+- `ar` tracks the AR app and shared chatbot core as ordinary files in the root repository.
+- `apertus-initial-setup` was fast-forwarded to upstream commit `467c5dd`, then merged into `ar`, preserving the backend updates and the local AR work.
+- The former empty nested repository metadata was backed up outside the project; `frontend-ar/ar` is no longer an independent repository.
 
 ### Read Before Editing `frontend-ar/ar`
 IWSDK has strict conventions (no direct `three` imports, native `*.iwsdk.scene.json` scenes, UIKitML constraints, `getVectorView` for ECS vector fields, etc.). Read these before touching AR code:
@@ -41,9 +38,9 @@ IWSDK has strict conventions (no direct `three` imports, native `*.iwsdk.scene.j
 ### Java Backend (`backend/`)
 - Exposes HTTP JSON endpoints on `127.0.0.1:8080` (`backend/src/main/java/ch/hackapertus/insurance/InsuranceApi.java`):
   - `POST /api/transcribe` — WAV or MP3 audio (up to 5 MiB), optional `?language=de|fr|it|en` -> `{ "transcript": "..." }`
-  - `POST /api/extract` — PDF or UTF-8 TXT (up to 5 MiB, <=20 PDF pages, <=12,000 chars) -> `{ "text": "..." }`
-  - `POST /api/ask` — `{ question, language?, previous?, document? }` -> `{ mode, text, sources }`
-- **`DocumentExtractor.java` constraint:** `/api/extract` rejects images (`image/png`, `image/jpeg`, etc.); it strictly accepts `application/pdf` (with extractable text, not scanned/encrypted) or `text/plain` (UTF-8). Therefore, AR sheet photography runs **client-side OCR first** and uploads a generated `sheet-capture.txt` (`text/plain`).
+  - `POST /api/extract` — PDF, UTF-8 TXT, PNG or JPEG (up to 5 MiB) -> `{ "text": "..." }`
+  - `POST /api/ask` — `{ question, language?, previous?, previousAnswer?, previousAnswerFromDocument?, document? }` -> `{ mode, text, sources, language? }`
+- **Image extraction:** PNG/JPEG inputs use the configured backend image reader. AR sheet photography still runs client-side OCR and uploads `sheet-capture.txt` (`text/plain`); the remote merge does not replace that capture path.
 - Configuration lives in `backend/.env` (copy from `backend/.env.example`: `LLM_NAME`, `LLM_BASE_URL`, `LLM_API_KEY`). Note: CSCS endpoint inference fails with HTTP `503` if `LLM_API_KEY` is missing.
 
 ### Shared Logic (`frontend/src/app/`)
@@ -55,7 +52,7 @@ The AR app does **not** duplicate chatbot protocol or localization logic; it imp
 
 `frontend-ar/ar/vite.config.ts` aliases `@frontend` -> `../../frontend/src/app`, permits `server.fs.allow` at repo root, proxies `/api` -> `http://127.0.0.1:8080`, and dedupes `three`, `@pmndrs/uikit`, `@pmndrs/uikit-horizon`, and `@pmndrs/uikit-lucide`.
 
-> **Pre-existing Angular template mismatch:** `frontend/src/app/app.html:7` (already present in `HEAD`) binds `(click)="newChat()"`, while `App` in `frontend/src/app/app.ts` does not define `newChat()`. Direct `tsc --noEmit -p frontend/tsconfig.app.json` passes, and `ChatbotSystem` in AR implements its own `newChat()`.
+> **Shared frontend integration:** Angular includes upstream `newChat()`, document follow-up context and image attachments. Shared reply types include `document` mode and optional reply language. Localization retains the assistant/privacy/disclaimer labels still used by AR.
 
 ---
 
@@ -153,4 +150,3 @@ npm run dev            # starts IWSDK managed Vite HTTPS server (port 8081) + br
 
 5. **UIKit Chat UX Polish (`public/ui/chatbot.uikitml` & `src/chatbot-system.ts`)**
    - Currently only the last `4` messages render (`MAX_VISIBLE_MESSAGES = 4`) in fixed slots without scrollback, and source citations render as flattened plain text rather than selectable links or expandable cards.
-   - `frontend/src/app/app.html:7` / `app.ts`: add `newChat()` to `App` if `ng build` in `frontend/` is needed for submission.

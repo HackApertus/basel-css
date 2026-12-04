@@ -118,11 +118,11 @@ labels, suggested questions and future replies. Existing messages are not transl
 See [frontend setup and arc42 architecture](frontend/README.md) for production
 reverse-proxy requirements and microphone/privacy details.
 
-Use the paperclip to load PDF/TXT documents or WAV/MP3 audio (maximum 5 MiB).
-For a document, wait for its filename and ask a question; remove it with × when
-finished. For audio, review the transcript before sending. Documents must contain
-extractable text: no scanned-only PDFs, encrypted PDFs, images or DOCX. PDFs are
-limited to 20 pages; extracted text is limited to 12,000 characters.
+Use the paperclip to load PDF/TXT documents, PNG/JPEG pictures (`.png`, `.jpeg`, `.jpg`), or WAV/MP3 audio (maximum 5 MiB).
+The backend sends pictures to the configured Apertus endpoint to read their text.
+Picture uploads require the endpoint to accept image input.
+Pictures are limited to 20 megapixels. PDFs must contain extractable text and
+are limited to 20 unencrypted pages. Extracted text is limited to 12,000 characters.
 Use only public or fictional content without identifying data.
 
 Transcribe the bundled Basel recording from a second terminal:
