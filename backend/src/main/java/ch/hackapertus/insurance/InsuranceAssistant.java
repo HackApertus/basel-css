@@ -50,6 +50,10 @@ final class InsuranceAssistant {
             Use their figures as inputs for estimates. Support insurance rules with official excerpts.
             Only an insurer can confirm coverage or the final reimbursement.
             Explain general terms, rules and public portal steps in plain language.
+            When asked about the deductible and co-payment, explain them separately using the cited
+            cost-sharing passage. In German and Swiss German, deductible is Franchise and co-payment
+            after the deductible is Selbstbehalt. Never use one as a synonym or parenthetical label
+            for the other. Include optional deductible comparisons only if asked.
             For a covered bill estimate, use ESTIMATE and set calculation to the supplied coveredBill
             and remainingDeductible in CHF, copaymentRate from official evidence as a decimal fraction
             between 0 and 1, and remainingCopaymentCap in CHF if the user supplies it, otherwise null.
@@ -68,6 +72,8 @@ final class InsuranceAssistant {
             Answers and guidance require a citation. For a clarification or referral with no factual
             claim, use an empty citation array.
             Write the entire reply in {{language}}, even if the user or retrieved excerpts use another language.
+            If replying in a Swiss German dialect, match the user's regional dialect where you can identify it.
+            Otherwise use clear, broadly understood Swiss German. Keep official terms and names recognisable.
             """;
     private static final Map<String, LocaleText> LANGUAGES = Map.of(
             "en", new LocaleText("English", "I can’t answer that.",
@@ -80,6 +86,11 @@ final class InsuranceAssistant {
                     "Bitte behalte deine Versichertennummer und persönliche Rechnungen für dich. Deine Abrechnung findest du in myCSS.",
                     "Grüezi! Wie kann ich dir helfen?", "Auf Wiedersehen!", "Gern geschehen!",
                     "Ich erkläre dir die Schweizer Grundversicherung und helfe dir, dich in myCSS zurechtzufinden. Frag mich zum Beispiel nach der Franchise, dem Selbstbehalt oder dem Einreichen einer Rechnung."),
+            "gsw", new LocaleText("Swiss German dialect (Schwiizerdütsch, using dialect grammar and spelling)", "Das chan i dir nöd beantworte.",
+                    "Die Frag isch usserhalb vo mim Bereich. I chan dir bi Frage zur Grundversicherig und zu myCSS hälfe.",
+                    "Dini Versichertenummere und persönlechi Rächnige söttsch für di bhalte. Dini Abrechnig findsch im myCSS.",
+                    "Hoi! Wie chan i dir hälfe?", "Tschüss!", "Gern gscheh!",
+                    "I chan dir d Schwiizer Grundversicherig erkläre und dir zeige, wie myCSS funktioniert."),
             "fr", new LocaleText("French", "Je ne peux pas répondre à cette question.",
                     "Cette question sort de mon domaine. Je peux vous aider avec l’assurance-maladie suisse et myCSS.",
                     "Gardez votre numéro d’assurance et vos factures privées. Consultez votre décompte dans myCSS.",
@@ -121,13 +132,11 @@ final class InsuranceAssistant {
                 InvocationParameters retrievalParameters);
     }
 
-    private final ApertusTranscriber transcriber;
     private final ApertusImageReader imageReader;
     private final AnswerService answers;
     private final AnswerGuardrails guardrails;
 
     InsuranceAssistant(ChatModel model, InsuranceRetriever retriever) {
-        transcriber = new ApertusTranscriber(model);
         imageReader = new ApertusImageReader(model);
         guardrails = new AnswerGuardrails(model);
         answers = AiServices.builder(AnswerService.class)
@@ -140,10 +149,6 @@ final class InsuranceAssistant {
                 .inputGuardrails(guardrails.questionCheck())
                 .outputGuardrails(guardrails.answerCheck())
                 .build();
-    }
-
-    String transcribe(byte[] recording, String language) {
-        return transcriber.transcribe(recording, language);
     }
 
     String readImage(byte[] image, String mediaType) {
@@ -179,6 +184,12 @@ final class InsuranceAssistant {
             document = IdentifierRedactor.redact(document);
             if (input.language() == null) {
                 String detected = guardrails.screenQuestion(question, false, false).language();
+                if (detected.equals("de") || detected.equals("gsw")) {
+                    String checked = guardrails.detectMessageLanguage(question);
+                    if (checked.equals("de") || checked.equals("gsw")) {
+                        detected = checked;
+                    }
+                }
                 if (LANGUAGES.containsKey(detected)) {
                     language = detected;
                     locale = LANGUAGES.get(language);
@@ -199,6 +210,22 @@ final class InsuranceAssistant {
             language = screening.language();
             locale = LANGUAGES.get(language);
         }
+        boolean needsDialectCheck = switch (screening.decision()) {
+            case ALLOW, GREETING, FAREWELL, THANKS, CAPABILITIES -> true;
+            default -> false;
+        };
+        String searchQuery = screening.searchQuery().orElse("");
+        if (input.language() == null && needsDialectCheck && (language.equals("de") || language.equals("gsw"))) {
+            var analysis = guardrails.analyzeMessage(question, searchQuery);
+            String detected = analysis.language();
+            if (detected.equals("de") || detected.equals("gsw")) {
+                language = detected;
+                locale = LANGUAGES.get(language);
+            }
+            if (!analysis.englishQuery().isEmpty()) {
+                searchQuery = analysis.englishQuery();
+            }
+        }
         String screenedLanguage = language;
         Reply reply = switch (screening.decision()) {
             case OFF_TOPIC, BLOCK -> refusal(question, input.language(), screenedLanguage,
@@ -211,8 +238,7 @@ final class InsuranceAssistant {
                     ? documentReply(guardrails.answerFromDocument(question, IdentifierRedactor.redact(previousAnswer), language, true),
                             locale, language)
                     : handoff(locale.fallback());
-            case ALLOW -> answerFromSources(withDocument(request, document), locale, screenedLanguage,
-                    screening.searchQuery().orElseThrow())
+            case ALLOW -> answerFromSources(withDocument(request, document), locale, screenedLanguage, searchQuery)
                     .orElseGet(() -> refusal(question, input.language(), screenedLanguage, false));
         };
         return reply.language() == null ? new Reply(reply.mode(), reply.text(), reply.sources(), screenedLanguage) : reply;

@@ -33,12 +33,14 @@ record CostSharingEstimate(BigDecimal coveredBill, BigDecimal remainingDeductibl
         amounts.setMaximumFractionDigits(2);
         String result = switch (language) {
             case "de" -> "Geschätzter Eigenanteil: CHF %s (CHF %s Franchise + CHF %s Selbstbehalt). Anteil der Versicherung: CHF %s.";
+            case "gsw" -> "Du zahlisch öppe CHF %s (CHF %s Franchise + CHF %s Selbstbehalt). D Versicherig übernimmt öppe CHF %s.";
             case "fr" -> "Votre part estimée est de CHF %s (CHF %s de franchise + CHF %s de quote-part). Part de l’assurance : CHF %s.";
             case "it" -> "La tua quota stimata è di CHF %s (CHF %s di franchigia + CHF %s di aliquota percentuale). Quota dell’assicurazione: CHF %s.";
             default -> "Your estimated share is CHF %s (CHF %s deductible + CHF %s co-payment). The insurer's estimated share is CHF %s.";
         };
         String assumption = switch (language) {
             case "de" -> "Die Schätzung setzt voraus, dass die jährliche Höchstgrenze für den Selbstbehalt genügend Spielraum lässt.";
+            case "gsw" -> "Das gilt, wenn bi dim jährliche Maximum für de Selbstbehalt no gnueg übrig isch.";
             case "fr" -> "Cette estimation suppose que le plafond annuel de la quote-part laisse une marge suffisante.";
             case "it" -> "La stima presume che rimanga un margine sufficiente prima del limite annuo dell’aliquota percentuale.";
             default -> "This assumes you have enough room under the annual co-payment cap.";

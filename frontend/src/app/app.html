@@ -26,7 +26,9 @@
           <article class="message" [class.outgoing]="message.role === 'user'" [attr.lang]="message.language">
             <span class="message-label">{{ message.role === 'user' ? ui.you : 'Apertus' }}</span>
             <div class="bubble" [class.assistant]="message.role === 'assistant'">{{ message.text }}</div>
-            @if (message.fileName) { <span class="file-name">{{ message.fileName }}</span> }
+            @for (fileName of message.fileNames ?? []; track $index) {
+              <span class="file-name">{{ fileName }}</span>
+            }
             @if (message.sources?.length) {
               <details class="sources">
                 <summary>{{ ui.sources }} ({{ message.sources?.length }})</summary>
@@ -50,7 +52,7 @@
               <button type="button" [attr.aria-label]="ui.removeFile" [disabled]="busy() || recording()" (click)="removeDocument()">×</button>
             </div>
           }
-          <textarea #composer name="message" [attr.aria-label]="ui.message" [placeholder]="ui.placeholder" rows="2" maxlength="1800" [(ngModel)]="draft" [disabled]="busy() || recording()" (keydown.enter)="onEnter($event)"></textarea>
+          <textarea #composer name="message" [attr.aria-label]="ui.message" [placeholder]="ui.placeholder" rows="2" maxlength="1800" [ngModel]="draft" (ngModelChange)="updateDraft($event)" [disabled]="busy() || recording()" (keydown.enter)="onEnter($event)"></textarea>
           <div class="composer-actions">
             <div class="composer-tools">
               <button class="attach" type="button" [attr.aria-label]="ui.attach" [title]="ui.fileHint" [disabled]="busy() || recording()" (click)="fileInput.click()">

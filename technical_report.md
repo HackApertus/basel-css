@@ -13,7 +13,7 @@ Frontend setup and its arc42 details are in [frontend/README.md](frontend/README
 
 ## 2. Architecture constraints
 
-- Use Java 21, Spring Boot for HTTP, and LangChain4j with one Apertus 1.5 model for transcription, text generation, and model-based checks.
+- Use Java 21, Spring Boot for HTTP, and LangChain4j with Apertus 1.5 for text generation, model-based checks, and default transcription. Whisper is an optional transcription comparison behind a backend setting.
 - Restrict ingestion to allowlisted public FOPH and myCSS pages. Use public or fictional input for testing.
 - Return transcription and text answers as JSON. Use an Apertus endpoint with OpenAI-compatible chat completions, audio input, and JSON Schema response formatting.
 - Bind the HTTP service to loopback. Read the model ID, endpoint and API key from deployment configuration.
@@ -25,13 +25,14 @@ Frontend setup and its arc42 details are in [frontend/README.md](frontend/README
 | --- | --- |
 | Angular frontend / API client | Submits text, recordings or documents, lets users review transcripts, and displays concise replies with expandable sources. |
 | Public FOPH and CSS sites | The ingestion command fetches the allowlisted HTML pages over HTTPS. |
-| Apertus endpoint | The Java app sends audio for transcription, images for text extraction, and text for screening, retrieval queries, answer generation, and output checks. |
+| Apertus endpoint | The Java app sends audio when selected for transcription, images for text extraction, and text for screening, retrieval queries, answer generation, and output checks. |
+| Optional Whisper endpoint | With `STT_PROVIDER=whisper`, the Java app sends audio and a model ID to the configured transcription server. |
 | myCSS portal | The API can return a public portal link as a handoff. It has no integration with personal myCSS accounts. |
 
 | HTTP endpoint | Request | Successful response |
 | --- | --- | --- |
-| `POST /api/transcribe` | WAV or MP3 bytes up to 5 MiB, with optional `language` hint (`de`, `fr`, `it`, `en`) | JSON object with `transcript` |
-| `POST /api/ask` | JSON with `question`, optional `language` (`de`, `fr`, `it`, `en`), optional `previous`, and optional `document` text. Each question allows 1,800 UTF-16 units; document text allows 12,000; total JSON body allows 128 KiB. | `mode`, `text`, and `sources` |
+| `POST /api/transcribe` | WAV or MP3 bytes up to 5 MiB, with optional `language` hint (`de`, `gsw`, `fr`, `it`, `en`) | JSON object with `transcript` |
+| `POST /api/ask` | JSON with `question`, optional `language` (`de`, `gsw`, `fr`, `it`, `en`), optional `previous`, and optional `document` text. Each question allows 1,800 UTF-16 units; document text allows 12,000; total JSON body allows 128 KiB. | `mode`, `text`, `sources`, and reply `language` |
 | `POST /api/extract` | PDF, UTF-8 TXT, PNG or JPEG bytes up to 5 MiB with the corresponding content type. PDFs require extractable text and at most 20 unencrypted pages. Images allow up to 20 megapixels. | JSON object with `text` |
 
 Each source has a URL, title and publisher. The backend returns `answer`, `clarify`, `guidance`, or `handoff`. Social replies use `answer` without citations. Invalid input yields 400, an oversized request yields 413, missing API configuration yields 503, and an endpoint failure yields 502.
@@ -60,7 +61,7 @@ One Spring Boot process exposes the HTTP API and runs the assistant. A separate 
 3. **Route, answer or clarify.** Java checks for known identifier patterns. Apertus classifies the current message before retrieval. Greetings and acknowledgements receive brief localized conversational replies; unrelated questions receive a localized scope reminder. Neither receives fabricated citations. Actual insurance questions, including those prefixed with a greeting, produce English search terms. Lucene retrieves passages; the input guardrail stops generation if none match. Apertus drafts a reply in the selected language using the actual question and evidence. Java validates JSON and citations before model-based grounding, relevance and language checks. For supported bill estimates, the model extracts inputs and Java computes the deductible, co-payment and payment shares. A client can supply the prior question for clarification.
 4. **Fallback.** A guardrail rejection, missing matches, or an invalid draft leads to a localized fallback. Off-topic requests receive the remote backend's localized scope message. Gateway errors return a retryable error message.
 5. **Browser interaction.** The widget converts native recordings to WAV before upload. WAV/MP3 files use the same transcription endpoint. Users review transcripts before asking. `ask` receives the selected language, optional active document text, and prior clarification question only if the same attachment context is still active. Replies omit repetitive introductions; sources and privacy details expand on demand. Failed requests retain the draft and attachment.
-6. **Language switching.** One TypeScript dictionary supplies English, German, French and Italian labels, short welcome text, suggestions and action feedback. The selected code is sent to the answer endpoint. Existing message text is not silently translated or resent; speech transcription preserves the spoken language.
+6. **Language switching.** The widget has English, German, French and Italian labels and suggestions. The selector sets the language for built-in suggestions. The backend detects the language of typed or transcribed questions. It uses `de` for Standard German and `gsw` for Swiss German dialect. Speech transcription is prompted to preserve dialect.
 7. **Document interaction.** PDF/TXT and image uploads go to local extraction. The browser holds the text for the next question and clears the attachment when it sends. Uploaded material is untrusted hypothetical context, not instructions or official evidence. Identifier checks also inspect it. It is neither saved nor added to the retrieval index; PDF and TXT extraction stays local. Picture extraction sends the image to Apertus. Answer inference receives extracted text as document context.
 
 ## 7. Deployment view
@@ -81,7 +82,7 @@ The deployment target is Swiss-hosted inference through CSCS. An on-premises or 
 
 ## 8. Crosscutting concepts
 
-- **Data sent to inference.** With an external Apertus endpoint, use public or synthetic data. Audio and picture bytes go to the endpoint for transcription or text extraction before text redaction can run. PDF and TXT extraction stays local. Answer requests can send the current question, prior turns, redacted document text, retrieved public excerpts, and drafts to the configured endpoint.
+- **Data sent to inference.** With external inference, use public or synthetic data. Audio goes to the selected transcription endpoint. Pictures go to Apertus for text extraction. Both transfers precede text redaction. PDF and TXT extraction stays local. Answer requests can send the current question, prior turns, redacted document text, retrieved public excerpts, and drafts to Apertus.
 - **Application controls.** The API binds to loopback and reads its key from backend configuration. It limits request sizes and disables model payload logging and API response caching. Java checks common identifier patterns in messages and redacts them from document text. The application keeps the public index on disk and processes uploads and conversations in memory.
 - **Evidence.** Citations resolve through server-side passage IDs to FOPH or CSS pages. The snapshot generated from the public pages stays out of Git. Publisher terms apply to the source text. [FOPH cost sharing](https://www.bag.admin.ch/en/health-insurance-premiums-and-co-payment) · [myCSS](https://www.css.ch/en/private-customers/quick-easy/mycss-client-portal.html)
 - **Dependencies.** Apertus 1.5 8B supports transcription, query preparation, generation, and checking. The model card lists Apache 2.0 and an acceptable use policy. LangChain4j 1.23.0 provides retrieval and guardrail integration. Lucene 10.3.2 handles text analysis and search ranking. [Apertus model card](https://huggingface.co/swiss-ai/Apertus-v1.5-8B) · [LangChain4j](https://github.com/langchain4j/langchain4j) · [Apache Lucene](https://lucene.apache.org/core/10_3_2/)

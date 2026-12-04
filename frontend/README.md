@@ -23,12 +23,12 @@ npm start
 
 Open http://127.0.0.1:4200. The Angular development server proxies `/api` to http://127.0.0.1:8080 through `proxy.conf.json`. Endpoint paths are in `src/app/api.config.ts`. No model credentials belong in the frontend.
 
-Select **Voice**, allow microphone access, speak, then **Stop recording**. Review/edit the transcript before sending. Audio has already been sent to the configured Apertus endpoint for transcription at this point. Use only public questions and fictional examples, not personal bills, insurance numbers or health information. Microphone access requires HTTPS or localhost.
+Select **Voice**, allow microphone access, speak, then **Stop recording**. Review or edit the transcript before sending. Audio goes to the backend's selected transcription provider before review. Use only public questions and synthetic examples with external inference. Microphone access requires HTTPS or localhost.
 
 Use the **paperclip** to load a file (maximum 5 MiB):
 - **PDF / TXT:** one document at a time. PDF must contain extractable text, allow extraction, be unencrypted and have at most 20 pages. TXT must be UTF-8. Extracted text is limited to 12,000 UTF-16 units; oversized documents are rejected, not silently truncated. Ask a question after the filename appears. Sending clears the attachment from the composer. If the request fails, the attachment returns for retry.
 - **PNG / JPEG / JPG:** up to 20 megapixels. The backend sends the picture to Apertus and prepares the extracted text as an attachment. Use a clear image of the document.
-- **WAV / MP3:** transcribe through the existing audio endpoint, append to the current draft, then review and send. Loading audio does not remove an attached document.
+- **WAV / MP3:** transcribe through the audio endpoint, append to the current draft, then review and send. The audio filename stays under the question in the chat. Loading audio does not remove an attached document.
 
 Use synthetic or public material without identifying data. Before sending document text to the model, the backend redacts patterns such as email addresses, long numeric identifiers and common policyholder fields. Files are not saved or added to the public-source index.
 
@@ -90,7 +90,7 @@ Build dependencies come from npm and Maven. Runtime loads no CDN, analytics or e
 | `POST /api/extract` | Raw PDF, UTF-8 TXT, PNG or JPEG bytes with the corresponding media type | `{ "text": "Extracted document text" }` |
 | `POST /api/ask` | `{ "question": "Question", "language": "en", "previous": "Optional clarification context", "document": "Optional extracted text" }` | `{ "mode": "answer", "text": "Reply", "sources": [{ "url": "https://…", "title": "Source", "publisher": "FOPH" }] }` |
 
-Backend modes are `answer`, `clarify`, `guidance`, and `handoff`. Source arrays may be empty. Backend errors use `{ "error": "Message" }`; the widget localizes configuration/connectivity errors and preserves failed question text. Replies are rendered as plain text, never injected HTML. No conversation persistence or telemetry. Audio, pictures, questions, selected excerpts and drafts can reach the backend's configured Apertus endpoint; the backend stores only the public index.
+Backend modes are `answer`, `clarify`, `guidance`, and `handoff`. Source arrays may be empty. Backend errors use `{ "error": "Message" }`; the widget localizes configuration/connectivity errors and preserves failed question text. Replies are rendered as plain text, never injected HTML. No conversation persistence or telemetry. Audio goes to the selected transcription provider. Pictures, questions, selected excerpts and drafts can reach the configured Apertus endpoint. The backend stores only the public index.
 
 The ask body is capped at 128 KiB to accommodate bounded document text and JSON escaping. PDF and TXT extraction stays in Java. Picture extraction sends the image to Apertus. Later questions send the extracted text as context. Files are processed in memory, not written to storage. A removed attachment is excluded from subsequent requests; prior clarification context is not reused across document changes.
 

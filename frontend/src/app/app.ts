@@ -37,6 +37,7 @@ export class App implements OnDestroy {
   readonly document = signal<{ name: string; text: string } | null>(null);
   language: Language = 'en';
   draft = '';
+  private audioFileNames: string[] = [];
   private recorder?: MediaRecorder;
   private stream?: MediaStream;
   private captureId = 0;
@@ -88,9 +89,16 @@ export class App implements OnDestroy {
     this.cancelCapture();
     this.messages.set([]);
     this.document.set(null);
-    this.draft = '';
+    this.updateDraft('');
     this.error.set('');
     this.focusComposer = true;
+  }
+
+  updateDraft(text: string): void {
+    this.draft = text;
+    if (!text.trim()) {
+      this.audioFileNames = [];
+    }
   }
 
   async send(text = this.draft, language?: Language): Promise<void> {
@@ -102,13 +110,15 @@ export class App implements OnDestroy {
     }
     const history = this.messages();
     const document = this.document();
+    const audioFileNames = text === this.draft ? this.audioFileNames : [];
+    const fileNames = document ? [...audioFileNames, document.name] : audioFileNames;
     const lastReply = history.at(-1);
     const hasContext = lastReply?.role === 'assistant' && !document;
     this.error.set('');
     this.status.set('');
-    this.draft = '';
+    this.updateDraft('');
     this.document.set(null);
-    this.messages.update(messages => [...messages, { role: 'user', text: question, fileName: document?.name }]);
+    this.messages.update(messages => [...messages, { role: 'user', text: question, fileNames }]);
     this.busy.set(true);
     try {
       const reply = await this.api.ask(question, {
@@ -122,6 +132,7 @@ export class App implements OnDestroy {
     } catch (error) {
       this.messages.update(messages => messages.slice(0, -1));
       this.draft = question;
+      this.audioFileNames = audioFileNames;
       this.document.set(document);
       this.error.set(this.requestError(error, this.ui.sendError));
     } finally {
@@ -169,6 +180,7 @@ export class App implements OnDestroy {
         if (id !== this.captureId) return;
         if (!result.transcript.trim()) throw new Error(this.ui.emptyTranscript);
         this.draft = [this.draft.trim(), result.transcript.trim()].filter(Boolean).join(' ');
+        this.audioFileNames = [...this.audioFileNames, file.name];
         this.status.set(this.ui.transcriptReady);
       } else {
         const result = await this.api.extract(file, contentType);

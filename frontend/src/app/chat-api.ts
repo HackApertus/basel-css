@@ -4,6 +4,7 @@ import { firstValueFrom, timeout } from 'rxjs';
 import { API_CONFIG } from './api.config';
 
 export type Language = 'en' | 'de' | 'fr' | 'it';
+export type ReplyLanguage = Language | 'gsw';
 export type ReplyMode = 'answer' | 'clarify' | 'guidance' | 'handoff' | 'conversation' | 'document';
 
 export interface Source {
@@ -16,15 +17,15 @@ export interface Reply {
   mode: ReplyMode;
   text: string;
   sources: Source[];
-  language?: Language;
+  language?: ReplyLanguage;
 }
 
 export interface Message {
   role: 'user' | 'assistant';
   text: string;
   mode?: ReplyMode;
-  language?: Language;
-  fileName?: string;
+  language?: ReplyLanguage;
+  fileNames?: string[];
   sources?: Source[];
 }
 
@@ -33,7 +34,7 @@ export class ChatApi {
   private readonly http = inject(HttpClient);
 
   ask(question: string, context: {
-    language?: Language;
+    language?: ReplyLanguage;
     previous?: string;
     previousAnswer?: string;
     previousAnswerFromDocument?: boolean;
