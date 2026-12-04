@@ -25,7 +25,7 @@ Frontend setup and its arc42 details are in [frontend/README.md](frontend/README
 | --- | --- |
 | Angular frontend / API client | Submits text, recordings or documents, lets users review transcripts, and displays concise replies with expandable sources. |
 | Public FOPH and CSS sites | The ingestion command fetches the allowlisted HTML pages over HTTPS. |
-| Apertus endpoint | The Java app sends audio for transcription and text for input screening, English search query generation, answer generation, and output checking. |
+| Apertus endpoint | The Java app sends audio for transcription, images for text extraction, and text for screening, retrieval queries, answer generation, and output checks. |
 | myCSS portal | The API can return a public portal link as a handoff. It has no integration with personal myCSS accounts. |
 
 | HTTP endpoint | Request | Successful response |
@@ -81,7 +81,8 @@ The deployment target is Swiss-hosted inference through CSCS. An on-premises or 
 
 ## 8. Crosscutting concepts
 
-- **Privacy.** Use public or fictional input without identifiers. Audio goes to inference before transcript review. Document extraction runs locally in memory; only extracted text accompanies answer requests. Java screens questions, prior context and document text for common identifier patterns. Questions, file text, retrieved excerpts and drafts can go to the configured endpoint. Request/response logging is disabled. Only the public index is stored; uploads are neither saved nor indexed.
+- **Data sent to inference.** With an external Apertus endpoint, use public or synthetic data. Audio and picture bytes go to the endpoint for transcription or text extraction before text redaction can run. PDF and TXT extraction stays local. Answer requests can send the current question, prior turns, redacted document text, retrieved public excerpts, and drafts to the configured endpoint.
+- **Application controls.** The API binds to loopback and reads its key from backend configuration. It limits request sizes and disables model payload logging and API response caching. Java checks common identifier patterns in messages and redacts them from document text. The application keeps the public index on disk and processes uploads and conversations in memory.
 - **Evidence.** Citations resolve through server-side passage IDs to FOPH or CSS pages. The snapshot generated from the public pages stays out of Git. Publisher terms apply to the source text. [FOPH cost sharing](https://www.bag.admin.ch/en/health-insurance-premiums-and-co-payment) · [myCSS](https://www.css.ch/en/private-customers/quick-easy/mycss-client-portal.html)
 - **Dependencies.** Apertus 1.5 8B supports transcription, query preparation, generation, and checking. The model card lists Apache 2.0 and an acceptable use policy. LangChain4j 1.23.0 provides retrieval and guardrail integration. Lucene 10.3.2 handles text analysis and search ranking. [Apertus model card](https://huggingface.co/swiss-ai/Apertus-v1.5-8B) · [LangChain4j](https://github.com/langchain4j/langchain4j) · [Apache Lucene](https://lucene.apache.org/core/10_3_2/)
 - **Document dependency.** Apache PDFBox 3.0.8 (Apache License 2.0) provides local PDF text extraction. Picture text extraction uses native Apertus image input on the configured inference endpoint. [Apache PDFBox](https://pdfbox.apache.org/)
@@ -167,13 +168,12 @@ The fixture and temporary upload files were removed.
 Hypothetical calculations rely on Apertus and its answer checks. The service
 has no separate arithmetic validator.
 
-Live model quality, Swiss German transcription accuracy, inference latency, and on-premises serving need validation. Query preparation can mistranslate dialect or specialized terms, and keyword search can miss passages with different wording. Self-checks can miss unsupported claims. Identifier matching cannot cover all private information, especially in audio already sent for transcription. A public deployment needs its own access controls, limits, and endpoint data-handling review.
+Live model quality, Swiss German transcription accuracy, inference latency, and on-premises serving need validation. Query preparation can mistranslate dialect or specialized terms, and keyword search can miss passages with different wording. Self-checks can miss unsupported claims. Identifier matching cannot cover all private information, and audio and pictures go to inference before text redaction. A public deployment needs authentication, rate limits, and a review of the endpoint's access and retention settings.
 
 File, page and extracted-text bounds do not guarantee bounded PDF parsing CPU
 or decompression memory. Public deployment requires parser resource isolation.
-Scanned/encrypted PDFs and non-UTF-8 text are rejected rather than pretending
-the document was read. Identifier checks can also reject synthetic documents
-that contain realistic-looking identifiers; no automatic redaction is implemented.
+Scanned-only or encrypted PDFs and non-UTF-8 text are rejected. Identifier
+redaction covers known patterns in document text.
 
 ## 12. Glossary
 

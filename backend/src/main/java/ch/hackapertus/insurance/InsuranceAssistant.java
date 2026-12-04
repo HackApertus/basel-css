@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 final class InsuranceAssistant {
     private static final String SEARCH_QUERY = "searchQuery";
@@ -198,9 +199,10 @@ final class InsuranceAssistant {
             language = screening.language();
             locale = LANGUAGES.get(language);
         }
+        String screenedLanguage = language;
         Reply reply = switch (screening.decision()) {
-            case OFF_TOPIC -> handoff(locale.offTopic());
-            case BLOCK -> handoff(locale.fallback());
+            case OFF_TOPIC, BLOCK -> refusal(question, input.language(), screenedLanguage,
+                    screening.decision() == AnswerGuardrails.Decision.OFF_TOPIC);
             case GREETING, FAREWELL, THANKS, CAPABILITIES ->
                     new Reply("answer", locale.socialReply(screening.decision()), List.of());
             case TRANSLATE_SOCIAL -> previousSocialReply == null
@@ -209,10 +211,18 @@ final class InsuranceAssistant {
                     ? documentReply(guardrails.answerFromDocument(question, IdentifierRedactor.redact(previousAnswer), language, true),
                             locale, language)
                     : handoff(locale.fallback());
-            case ALLOW -> answerFromSources(withDocument(request, document), locale, language,
-                    screening.searchQuery().orElseThrow());
+            case ALLOW -> answerFromSources(withDocument(request, document), locale, screenedLanguage,
+                    screening.searchQuery().orElseThrow())
+                    .orElseGet(() -> refusal(question, input.language(), screenedLanguage, false));
         };
-        return new Reply(reply.mode(), reply.text(), reply.sources(), language);
+        return reply.language() == null ? new Reply(reply.mode(), reply.text(), reply.sources(), screenedLanguage) : reply;
+    }
+
+    private Reply refusal(String question, String explicitLanguage, String fallbackLanguage, boolean offTopic) {
+        String detected = explicitLanguage == null ? guardrails.detectMessageLanguage(question) : explicitLanguage;
+        String language = LANGUAGES.containsKey(detected) ? detected : fallbackLanguage;
+        LocaleText locale = LANGUAGES.get(language);
+        return new Reply("handoff", offTopic ? locale.offTopic() : locale.fallback(), List.of(), language);
     }
 
     private static Reply documentReply(AnswerGuardrails.DocumentReply reply, LocaleText locale, String language) {
@@ -236,18 +246,18 @@ final class InsuranceAssistant {
         return null;
     }
 
-    private Reply answerFromSources(String request, LocaleText locale, String language, String searchQuery) {
+    private Optional<Reply> answerFromSources(String request, LocaleText locale, String language, String searchQuery) {
         Result<AnswerGuardrails.Draft> result;
         try {
             result = answers.answer(request, locale.name(),
                     InvocationParameters.from(SEARCH_QUERY, searchQuery));
         } catch (GuardrailException exception) {
-            return handoff(locale.fallback());
+            return Optional.empty();
         }
         AnswerGuardrails.Draft draft = result.content();
         Map<Integer, Content> evidence = AnswerGuardrails.indexByCitationId(result.sources());
         if (!evidence.keySet().containsAll(draft.citations())) {
-            return handoff(locale.fallback());
+            return Optional.empty();
         }
         Map<String, Source> sourcesByUrl = new LinkedHashMap<>();
         for (int id : draft.citations()) {
@@ -257,10 +267,10 @@ final class InsuranceAssistant {
             sourcesByUrl.putIfAbsent(source.url(), source);
         }
         if (draft.mode() == AnswerGuardrails.AnswerMode.ESTIMATE) {
-            return new Reply("answer", draft.calculation().format(language), List.copyOf(sourcesByUrl.values()));
+            return Optional.of(new Reply("answer", draft.calculation().format(language), List.copyOf(sourcesByUrl.values())));
         }
-        return new Reply(draft.mode().name().toLowerCase(Locale.ROOT),
-                draft.text().strip(), List.copyOf(sourcesByUrl.values()));
+        return Optional.of(new Reply(draft.mode().name().toLowerCase(Locale.ROOT),
+                draft.text().strip(), List.copyOf(sourcesByUrl.values())));
     }
 
     private static Reply handoff(String message) {
