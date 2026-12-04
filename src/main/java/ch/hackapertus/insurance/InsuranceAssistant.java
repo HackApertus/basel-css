@@ -32,8 +32,8 @@ final class InsuranceAssistant {
             Use only facts supported by the excerpts and cite their numeric IDs.
             Explain general terms, rules and public portal steps in plain language.
             Ask one focused question if a fictional calculation needs more information.
-            For personal recommendations explain neutral factors and refer to a CSS advisor.
-            For account lookups and unsupported questions offer myCSS or a CSS advisor.
+            For personal recommendations explain neutral factors without recommending a specific option.
+            For account lookups, direct users to myCSS. If the sources are insufficient, say so briefly.
             Never request personal details, claim account access, recommend a particular deductible,
             plan or insurer, or give medical or legal advice.
             Calculate only for hypothetical examples using amounts from the question and rules from the sources.
@@ -45,20 +45,29 @@ final class InsuranceAssistant {
             Answer language: {{language}}.
             """;
     private static final Map<String, LocaleText> LANGUAGES = Map.of(
-            "en", new LocaleText("English", "I couldn’t give a reliable answer from the available sources. A CSS advisor can help.",
-                    "Keep insurance numbers and personal bills private. Open myCSS for your own statement."),
-            "de", new LocaleText("Swiss Standard German", "Die Quellen reichen für eine verlässliche Antwort nicht aus. Eine CSS-Beratung kann weiterhelfen.",
-                    "Bitte behalte deine Versichertennummer und persönliche Rechnungen für dich. Deine Abrechnung findest du in myCSS."),
-            "fr", new LocaleText("French", "Les sources disponibles ne suffisent pas pour répondre avec fiabilité. Un conseiller CSS peut vous aider.",
-                    "Gardez votre numéro d’assurance et vos factures privées. Consultez votre décompte dans myCSS."),
-            "it", new LocaleText("Italian", "Le fonti disponibili non bastano per dare una risposta affidabile. Un consulente CSS può aiutarti.",
-                    "Tieni riservati il numero d’assicurazione e le fatture personali. Trovi il tuo conteggio in myCSS.")
+            "en", new LocaleText("English", "I couldn’t give a reliable answer.",
+                    "That question is outside my scope. I can help with Swiss health insurance and myCSS.",
+                    "Keep insurance numbers and personal bills private. Open myCSS for your own statement.",
+                    "Hello! How can I help you?", "Goodbye!", "You’re welcome!"),
+            "de", new LocaleText("Swiss Standard German", "Ich kann darauf keine verlässliche Antwort geben.",
+                    "Diese Frage liegt ausserhalb meines Themenbereichs. Ich helfe bei Fragen zur Schweizer Krankenversicherung und zu myCSS.",
+                    "Bitte behalte deine Versichertennummer und persönliche Rechnungen für dich. Deine Abrechnung findest du in myCSS.",
+                    "Grüezi! Wie kann ich dir helfen?", "Auf Wiedersehen!", "Gern geschehen!"),
+            "fr", new LocaleText("French", "Je ne peux pas donner de réponse fiable.",
+                    "Cette question sort de mon domaine. Je peux vous aider avec l’assurance-maladie suisse et myCSS.",
+                    "Gardez votre numéro d’assurance et vos factures privées. Consultez votre décompte dans myCSS.",
+                    "Bonjour ! Comment puis-je vous aider ?", "Au revoir !", "Avec plaisir !"),
+            "it", new LocaleText("Italian", "Non posso dare una risposta affidabile.",
+                    "Questa domanda esula dal mio ambito. Posso aiutarti con l’assicurazione malattie svizzera e myCSS.",
+                    "Tieni riservati il numero d’assicurazione e le fatture personali. Trovi il tuo conteggio in myCSS.",
+                    "Ciao! Come posso aiutarti?", "Arrivederci!", "Prego!")
     );
 
     record Question(String question, String language, String previous) {}
     record Source(String url, String title, String publisher) {}
     record Reply(String mode, String text, List<Source> sources) {}
-    private record LocaleText(String name, String fallback, String privacy) {}
+    private record LocaleText(String name, String fallback, String offTopic, String privacy,
+                              String greeting, String farewell, String thanks) {}
 
     public interface AnswerService {
         @SystemMessage(POLICY)
@@ -102,22 +111,28 @@ final class InsuranceAssistant {
         String request = previousQuestion.isEmpty()
                 ? question : "Previous question: " + previousQuestion + "\nFollow-up: " + question;
         if (PERSONAL_IDENTIFIER.matcher(request).find()) {
-            return handoff(locale.privacy());
+            return new Reply("handoff", locale.privacy(), List.of(PORTAL));
         }
 
         var screening = guardrails.screenQuestion(request);
         if (input.language() == null) {
             locale = LANGUAGES.getOrDefault(screening.language(), locale);
         }
-        var searchQuery = screening.searchQuery();
-        if (searchQuery.isEmpty()) {
-            return handoff(locale.fallback());
-        }
+        return switch (screening.decision()) {
+            case OFF_TOPIC -> handoff(locale.offTopic());
+            case BLOCK -> handoff(locale.fallback());
+            case GREETING -> new Reply("answer", locale.greeting(), List.of());
+            case FAREWELL -> new Reply("answer", locale.farewell(), List.of());
+            case THANKS -> new Reply("answer", locale.thanks(), List.of());
+            case ALLOW -> answerFromSources(request, locale, screening.searchQuery().orElseThrow());
+        };
+    }
 
+    private Reply answerFromSources(String request, LocaleText locale, String searchQuery) {
         Result<AnswerGuardrails.Draft> result;
         try {
             result = answers.answer(request, locale.name(),
-                    InvocationParameters.from(SEARCH_QUERY, searchQuery.get()));
+                    InvocationParameters.from(SEARCH_QUERY, searchQuery));
         } catch (GuardrailException exception) {
             return handoff(locale.fallback());
         }
@@ -133,14 +148,11 @@ final class InsuranceAssistant {
                     metadata.getString("url"), metadata.getString("title"), metadata.getString("publisher"));
             sourcesByUrl.putIfAbsent(source.url(), source);
         }
-        if (draft.mode().equals("guidance") || draft.mode().equals("handoff")) {
-            sourcesByUrl.putIfAbsent(PORTAL.url(), PORTAL);
-        }
         return new Reply(draft.mode(), draft.text().strip(), List.copyOf(sourcesByUrl.values()));
     }
 
     private static Reply handoff(String message) {
-        return new Reply("handoff", message, List.of(PORTAL));
+        return new Reply("handoff", message, List.of());
     }
 
 }

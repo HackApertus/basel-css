@@ -49,7 +49,7 @@ One Spring Boot process exposes the HTTP API and runs the assistant. A separate 
 1. **Refresh sources.** Run the JAR with `ingest`. The command builds the snapshot and replaces it after all pages are parsed. The running assistant uses the snapshot loaded at startup.
 2. **Transcribe.** The client posts WAV or MP3 bytes to Java. Apertus returns text, which the client can review before submitting it as a question.
 3. **Answer or clarify.** Java checks for known identifier patterns. Apertus screens the question and prepares search terms. Lucene retrieves matching passages. The LangChain4j input guardrail stops generation when no passages match. Apertus drafts an answer using the original question and retrieved passages. Java validates its JSON and citation IDs before the model-based output check. A client can include the prior question in a follow-up.
-4. **Fallback.** A guardrail rejection, missing matches, or an invalid draft leads to a localized handoff with a myCSS link. Gateway errors return a retryable error message.
+4. **Social replies and fallback.** Standalone greetings, farewells, and thanks receive a short reply without retrieval. Off-topic requests get a localized scope message. A guardrail rejection, missing matches, or an invalid draft gets a generic fallback. Gateway errors return a retryable error message.
 
 ## 7. Deployment view
 
@@ -112,6 +112,6 @@ Live model quality, Swiss German transcription accuracy, inference latency, and 
 | Franchise | Deductible paid before standard co-payment applies |
 | Selbstbehalt / quote-part | Standard co-payment on eligible costs after the deductible, subject to the applicable cap |
 | RAG | Retrieval-augmented generation using indexed passages as evidence |
-| Handoff | A response directing the user to myCSS or a CSS advisor |
+| Handoff | A response explaining that the request is outside the assistant’s scope or that a reliable answer is unavailable |
 
 Structure based on the [arc42 template](https://arc42.org/overview/). This report uses CC BY 4.0. The repository license covers the source code.
