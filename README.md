@@ -76,29 +76,54 @@ The submission must:
 ## Getting started
 
 The service runs on Java 21 and Spring Boot. Apertus 1.5 transcribes recordings
-and generates text answers. Apertus screens questions and prepares English
-search terms in one call. Lucene searches the local FOPH and myCSS index, and
-LangChain4j supplies the matching passages and validates the draft.
+and generates text answers. Apertus routes greetings to brief conversational
+replies and prepares English search terms only for actual insurance questions.
+Lucene searches the local FOPH and myCSS index, and LangChain4j supplies the
+matching passages and validates the draft.
 
-Install Java 21 or newer and Maven. From the repository root:
+Install Java 21 or newer and Maven. The Java application lives in `backend/`;
+the Angular application lives in `frontend/`. From the repository root:
 
 ```sh
+cd backend
 cp .env.example .env
 mvn package
 java -jar target/insurance-assistant.jar ingest
 ```
 
-Set `LLM_API_KEY` in the local `.env`. If the hackathon provides a Keera URL,
+Set `LLM_API_KEY` in `backend/.env` (relative to the repository root). If the hackathon provides a Keera URL,
 set `LLM_BASE_URL` to the OpenAI-compatible base, including `/v1` when specified.
 Set `LLM_NAME` to the Apertus 1.5 model ID advertised by that endpoint. The endpoint
 must support audio input and JSON Schema response formatting on its chat
 completions route.
 
-Start the API service:
+Start the API service from `backend/`:
 
 ```sh
 java -jar target/insurance-assistant.jar
 ```
+
+Start the Angular support widget in a second terminal from the repository root (Node.js 22.12+ or 24.x):
+
+```sh
+cd frontend
+npm ci
+npm start
+```
+
+Open http://127.0.0.1:4200. The development server forwards `/api` to the
+Java backend on port 8080. Typed questions and reviewed voice transcripts use
+the same answer endpoint. Select the language in the panel to change widget
+labels, suggested questions and future replies. Existing messages are not translated.
+See [frontend setup and arc42 architecture](frontend/README.md) for production
+reverse-proxy requirements and microphone/privacy details.
+
+Use the paperclip to load PDF/TXT documents or WAV/MP3 audio (maximum 5 MiB).
+For a document, wait for its filename and ask a question; remove it with × when
+finished. For audio, review the transcript before sending. Documents must contain
+extractable text: no scanned-only PDFs, encrypted PDFs, images or DOCX. PDFs are
+limited to 20 pages; extracted text is limited to 12,000 characters.
+Use only public or fictional content without identifying data.
 
 Transcribe the bundled Basel recording from a second terminal:
 
@@ -132,8 +157,8 @@ The service does not store conversations or recordings. Review the transcript
 before submitting it as a question.
 
 Re-run the `ingest` command to refresh the local index and restart the app to
-load it. The index is excluded from Git. The two HTTP endpoints available for
-future integration are documented in [the technical report](technical_report.md).
+load it. The index is excluded from Git. The integrated frontend uses the
+HTTP endpoints documented in [the technical report](technical_report.md).
 
 ## License
 
