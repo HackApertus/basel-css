@@ -2,6 +2,7 @@ import { afterEveryRender, Component, ElementRef, inject, OnDestroy, signal, vie
 import { FormsModule } from '@angular/forms';
 import { ChatApi, Language, Message } from './chat-api';
 import { HttpErrorResponse } from '@angular/common/http';
+import { TimeoutError } from 'rxjs';
 import { recordingToWav } from './audio';
 import { UI_TEXT } from './ui-text';
 
@@ -31,7 +32,6 @@ export class App implements OnDestroy {
   private focusComposer = false;
   private renderedMessages = -1;
   private wasBusy = false;
-  private replyDocument: { name: string; text: string } | null | undefined = null;
 
   get ui() { return UI_TEXT[this.language]; }
 
@@ -71,6 +71,17 @@ export class App implements OnDestroy {
     this.launcher()?.nativeElement.focus();
   }
 
+  newChat(): void {
+    if (this.busy()) return;
+
+    this.cancelCapture();
+    this.messages.set([]);
+    this.document.set(null);
+    this.draft = '';
+    this.error.set('');
+    this.focusComposer = true;
+  }
+
   async send(text = this.draft): Promise<void> {
     const question = text.trim();
     if (!question || this.busy() || this.recording()) return;
@@ -80,17 +91,21 @@ export class App implements OnDestroy {
     }
     const history = this.messages();
     const document = this.document();
-    const previous = history.at(-1)?.mode === 'clarify' && this.replyDocument === document
-      ? history.at(-2)?.text : undefined;
+    const lastReply = history.at(-1);
+    const hasContext = lastReply?.role === 'assistant' && !document;
     this.error.set('');
     this.status.set('');
     this.draft = '';
     this.messages.update(messages => [...messages, { role: 'user', text: question, fileName: document?.name }]);
     this.busy.set(true);
     try {
-      const reply = await this.api.ask(question, this.language, previous, document?.text);
-      this.replyDocument = document;
-      this.messages.update(messages => [...messages, { role: 'assistant', ...reply, language: this.language }]);
+      const reply = await this.api.ask(question, {
+        previous: hasContext ? history.at(-2)?.text : undefined,
+        previousAnswer: hasContext ? lastReply?.text : undefined,
+        document: document?.text,
+      });
+      this.document.set(null);
+      this.messages.update(messages => [...messages, { role: 'assistant', ...reply }]);
     } catch (error) {
       this.messages.update(messages => messages.slice(0, -1));
       this.draft = question;
@@ -159,7 +174,6 @@ export class App implements OnDestroy {
 
   removeDocument(): void {
     this.document.set(null);
-    this.replyDocument = undefined;
     this.status.set('');
     this.error.set('');
     this.focusComposer = true;
@@ -237,6 +251,7 @@ export class App implements OnDestroy {
   }
 
   private requestError(error: unknown, fallback: string): string {
+    if (error instanceof TimeoutError) return this.ui.answerTimeout;
     if (error instanceof HttpErrorResponse) {
       if (error.status === 503) return this.ui.configurationError;
       if (error.status === 502 || error.status === 0) return this.ui.gatewayError;

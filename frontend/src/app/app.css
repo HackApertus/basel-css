@@ -10,9 +10,8 @@
 h1 { font-size: 15px; letter-spacing: -.25px; margin: 0; }
 .icon { border: 0; background: none; color: var(--muted); width: 32px; height: 32px; font-size: 26px; border-radius: 8px; }
 .icon:hover { background: #f1f5f3; }
-.service-info { display: flex; align-items: center; gap: 7px; padding: 10px 20px; background: #f5f8f6; color: #536b62; border-block: 1px solid #eaf0ec; font-size: 10px; letter-spacing: .2px; }
-.service-dot { width: 5px; height: 5px; flex-shrink: 0; border-radius: 50%; background: #6d8e7b; }
-.service-info select { margin-left: auto; max-width: 90px; border: 1px solid #d9e3df; border-radius: 5px; padding: 4px; background: white; color: var(--teal); font: inherit; }
+.language-bar { display: flex; justify-content: flex-end; padding: 10px 20px; background: #f5f8f6; border-block: 1px solid #eaf0ec; font-size: 10px; }
+.language-bar select { max-width: 90px; border: 1px solid #d9e3df; border-radius: 5px; padding: 4px; background: white; color: var(--teal); font: inherit; }
 .conversation { flex: 1; overflow-y: auto; min-height: 0; padding: 25px 20px; scrollbar-width: thin; }
 .bubble { border-radius: 13px 13px 3px 13px; background: var(--teal); color: white; padding: 12px 14px; font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bubble.assistant { background: #f1f5f3; color: #40534c; border-radius: 3px 13px 13px 13px; }
@@ -29,7 +28,7 @@ summary { cursor: pointer; }
 summary:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
 .file-name { display: block; margin: 5px 2px 0; color: var(--muted); font-size: 10px; overflow-wrap: anywhere; }
 .thinking { font-size: 12px; color: var(--muted); }
-footer { padding: 12px 16px 0; border-top: 1px solid #edf0ee; }
+footer { padding: 12px 16px; border-top: 1px solid #edf0ee; }
 .composer { border: 1px solid #d9e3df; border-radius: 12px; padding: 10px; }
 textarea { display: block; width: 100%; resize: none; border: none; background: transparent; color: var(--ink); font-size: 12px; line-height: 1.5; padding: 2px 3px; }
 textarea::placeholder { color: #7a8883; }
@@ -47,9 +46,6 @@ textarea::placeholder { color: #7a8883; }
 .stop { width: 11px; height: 11px; border-radius: 2px; background: currentColor; }
 .send { display: grid; place-items: center; width: 31px; height: 31px; border: 0; border-radius: 9px; background: var(--teal); color: white; }
 .send svg { width: 17px; height: 17px; }
-.disclaimer { text-align: center; font-size: 9px; color: var(--muted); margin: 10px 0 5px; }
-.privacy { margin: 0 0 10px; color: var(--muted); font-size: 9px; text-align: center; }
-.privacy p { text-align: left; font-size: 10px; line-height: 1.5; margin: 8px 0 0; }
 .status, .error { font-size: 11px; line-height: 1.5; margin: 0 0 10px; }
 .status { color: var(--teal); }
 .error { color: #a23737; }
