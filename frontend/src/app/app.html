@@ -18,7 +18,7 @@
           <div class="bubble assistant">{{ ui.welcome }}</div>
           <div class="suggestions" [attr.aria-label]="ui.suggestionsLabel">
             @for (suggestion of ui.suggestions; track suggestion) {
-              <button type="button" [disabled]="busy() || recording()" (click)="send(suggestion)">{{ suggestion }} <span aria-hidden="true">↗</span></button>
+              <button type="button" [disabled]="busy() || recording()" (click)="send(suggestion, language)">{{ suggestion }} <span aria-hidden="true">↗</span></button>
             }
           </div>
         }
@@ -43,7 +43,7 @@
         @if (status()) { <p class="status" role="status">{{ status() }}</p> }
         @if (error()) { <p class="error" role="alert">{{ error() }}</p> }
         <form class="composer" (ngSubmit)="send()">
-          <input #fileInput type="file" hidden accept=".pdf,.txt,.wav,.mp3,application/pdf,text/plain,audio/wav,audio/mpeg,audio/mp3" (change)="loadFile($event)">
+          <input #fileInput type="file" hidden [accept]="acceptedFiles" (change)="loadFile($event)">
           @if (document(); as file) {
             <div class="attachment">
               <span [title]="file.name">{{ file.name }}</span>

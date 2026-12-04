@@ -2,13 +2,13 @@
 
 ## 1. Introduction and goals
 
-The Java service exposes transcription, document extraction and question endpoints. `POST /api/transcribe` converts WAV or MP3 audio to text; `POST /api/extract` extracts text from PDF/TXT files; `POST /api/ask` answers questions with optional uploaded document context using indexed official sources. Separating the calls lets the user review a transcript or load a document before asking.
+The Java service exposes transcription, document extraction and question endpoints. `POST /api/transcribe` converts WAV or MP3 audio to text; `POST /api/extract` extracts text from PDF/TXT files and PNG/JPEG images; `POST /api/ask` answers questions with optional uploaded document context using indexed official sources. Separating the calls lets the user review a transcript or load a document before asking.
 
 The architecture priorities are traceable citations, a defined handoff when evidence is insufficient or a guardrail rejects a draft, and configurable Swiss-hosted inference.
 
 The Angular/TypeScript SPA in `frontend/` provides a white host page and a
 floating support widget. It supports typed questions, microphone recording,
-PDF/TXT and WAV/MP3 uploads, transcript review, four languages and expandable source links.
+PDF/TXT/PNG/JPEG and WAV/MP3 uploads, transcript review, four languages and expandable source links.
 Frontend setup and its arc42 details are in [frontend/README.md](frontend/README.md).
 
 ## 2. Architecture constraints
@@ -32,7 +32,7 @@ Frontend setup and its arc42 details are in [frontend/README.md](frontend/README
 | --- | --- | --- |
 | `POST /api/transcribe` | WAV or MP3 bytes up to 5 MiB, with optional `language` hint (`de`, `fr`, `it`, `en`) | JSON object with `transcript` |
 | `POST /api/ask` | JSON with `question`, optional `language` (`de`, `fr`, `it`, `en`), optional `previous`, and optional `document` text. Each question allows 1,800 UTF-16 units; document text allows 12,000; total JSON body allows 128 KiB. | `mode`, `text`, and `sources` |
-| `POST /api/extract` | PDF or UTF-8 TXT bytes up to 5 MiB, with `application/pdf` or `text/plain` content type. PDFs: at most 20 pages, no encryption, extractable text required. | JSON object with `text`; no truncation or OCR |
+| `POST /api/extract` | PDF, UTF-8 TXT, PNG or JPEG bytes up to 5 MiB with the corresponding content type. PDFs require extractable text and at most 20 unencrypted pages. Images allow up to 20 megapixels. | JSON object with `text` |
 
 Each source has a URL, title and publisher. The backend returns `answer`, `clarify`, `guidance`, or `handoff`. Social replies use `answer` without citations. Invalid input yields 400, an oversized request yields 413, missing API configuration yields 503, and an endpoint failure yields 502.
 
@@ -57,11 +57,11 @@ One Spring Boot process exposes the HTTP API and runs the assistant. A separate 
 
 1. **Refresh sources.** Run the JAR with `ingest`. The command builds the snapshot and replaces it after all pages are parsed. The running assistant uses the snapshot loaded at startup.
 2. **Transcribe.** The client posts WAV or MP3 bytes to Java. Apertus returns text, which the client can review before submitting it as a question.
-3. **Route, answer or clarify.** Java checks for known identifier patterns. Apertus classifies the current message before retrieval. Greetings and acknowledgements receive brief localized conversational replies; unrelated questions receive a localized scope reminder. Neither receives fabricated citations. Actual insurance questions, including those prefixed with a greeting, produce English search terms. Lucene retrieves passages; the input guardrail stops generation if none match. Apertus drafts a reply in the selected language using the actual question and evidence. Java validates JSON and citations before model-based grounding, relevance and language checks. A client can supply the prior question for clarification.
+3. **Route, answer or clarify.** Java checks for known identifier patterns. Apertus classifies the current message before retrieval. Greetings and acknowledgements receive brief localized conversational replies; unrelated questions receive a localized scope reminder. Neither receives fabricated citations. Actual insurance questions, including those prefixed with a greeting, produce English search terms. Lucene retrieves passages; the input guardrail stops generation if none match. Apertus drafts a reply in the selected language using the actual question and evidence. Java validates JSON and citations before model-based grounding, relevance and language checks. For supported bill estimates, the model extracts inputs and Java computes the deductible, co-payment and payment shares. A client can supply the prior question for clarification.
 4. **Fallback.** A guardrail rejection, missing matches, or an invalid draft leads to a localized fallback. Off-topic requests receive the remote backend's localized scope message. Gateway errors return a retryable error message.
 5. **Browser interaction.** The widget converts native recordings to WAV before upload. WAV/MP3 files use the same transcription endpoint. Users review transcripts before asking. `ask` receives the selected language, optional active document text, and prior clarification question only if the same attachment context is still active. Replies omit repetitive introductions; sources and privacy details expand on demand. Failed requests retain the draft and attachment.
 6. **Language switching.** One TypeScript dictionary supplies English, German, French and Italian labels, short welcome text, suggestions and action feedback. The selected code is sent to the answer endpoint. Existing message text is not silently translated or resent; speech transcription preserves the spoken language.
-7. **Document interaction.** PDF/TXT upload goes to local extraction, then the browser keeps the text with a removable filename chip. Questions include that text until the file is removed/replaced. Uploaded material is untrusted hypothetical context, not instructions or official evidence. Identifier checks also inspect it. It is neither saved nor added to the retrieval index; only its text, not raw PDF bytes, goes to answer inference.
+7. **Document interaction.** PDF/TXT and image uploads go to local extraction. The browser holds the text for the next question and clears the attachment when it sends. Uploaded material is untrusted hypothetical context, not instructions or official evidence. Identifier checks also inspect it. It is neither saved nor added to the retrieval index; PDF and TXT extraction stays local. Picture extraction sends the image to Apertus. Answer inference receives extracted text as document context.
 
 ## 7. Deployment view
 
@@ -84,7 +84,7 @@ The deployment target is Swiss-hosted inference through CSCS. An on-premises or 
 - **Privacy.** Use public or fictional input without identifiers. Audio goes to inference before transcript review. Document extraction runs locally in memory; only extracted text accompanies answer requests. Java screens questions, prior context and document text for common identifier patterns. Questions, file text, retrieved excerpts and drafts can go to the configured endpoint. Request/response logging is disabled. Only the public index is stored; uploads are neither saved nor indexed.
 - **Evidence.** Citations resolve through server-side passage IDs to FOPH or CSS pages. The snapshot generated from the public pages stays out of Git. Publisher terms apply to the source text. [FOPH cost sharing](https://www.bag.admin.ch/en/health-insurance-premiums-and-co-payment) · [myCSS](https://www.css.ch/en/private-customers/quick-easy/mycss-client-portal.html)
 - **Dependencies.** Apertus 1.5 8B supports transcription, query preparation, generation, and checking. The model card lists Apache 2.0 and an acceptable use policy. LangChain4j 1.23.0 provides retrieval and guardrail integration. Lucene 10.3.2 handles text analysis and search ranking. [Apertus model card](https://huggingface.co/swiss-ai/Apertus-v1.5-8B) · [LangChain4j](https://github.com/langchain4j/langchain4j) · [Apache Lucene](https://lucene.apache.org/core/10_3_2/)
-- **Document dependency.** Apache PDFBox 3.0.8 (Apache License 2.0) provides local PDF text extraction. No OCR or external document-processing service is used. [Apache PDFBox](https://pdfbox.apache.org/)
+- **Document dependency.** Apache PDFBox 3.0.8 (Apache License 2.0) provides local PDF text extraction. Picture text extraction uses native Apertus image input on the configured inference endpoint. [Apache PDFBox](https://pdfbox.apache.org/)
 
 ## 9. Architectural decisions
 
@@ -96,7 +96,7 @@ The deployment target is Swiss-hosted inference through CSCS. An on-premises or 
 | Structured drafts with deterministic citation validation | Answer generation requests a JSON schema from the model endpoint. Server-side ID validation ensures displayed citations come from the current retrieval results. Apertus evaluates claims and advice, and that check remains probabilistic. |
 | Browser WAV conversion and same-origin API proxy | Matches the existing raw WAV/MP3 backend contract without adding server codecs or CORS. Audio is sent for transcription before review; only public or fictional input is permitted. |
 | Intent screening before retrieval | The remote backend classifies greetings, farewells, thanks, off-topic and blocked requests separately from insurance search queries, detects language when none is selected, and uses short localized social replies. Invalid screening output fails closed. Classification remains probabilistic. |
-| In-memory document extraction and minimal copy | PDFBox/UTF-8 extraction avoids new storage and OCR services. The widget keeps one active document and two starter questions; source/privacy disclosures retain important information without filling the conversation with boilerplate. Public deployment still needs resource isolation for untrusted PDFs. |
+| In-memory document extraction and minimal copy | PDFBox and UTF-8 decoding handle local files. Apertus reads pictures. The application does not store uploads. The widget keeps one active document and two starter questions; source/privacy disclosures retain important information without filling the conversation with boilerplate. Public deployment still needs resource isolation for untrusted PDFs. |
 
 ## 10. Quality requirements
 

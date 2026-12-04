@@ -56,11 +56,6 @@
       <artifactId>pdfbox</artifactId>
       <version>3.0.8</version>
     </dependency>
-    <dependency>
-      <groupId>org.junit.jupiter</groupId>
-      <artifactId>junit-jupiter</artifactId>
-      <scope>test</scope>
-    </dependency>
   </dependencies>
   <build>
     <finalName>insurance-assistant</finalName>

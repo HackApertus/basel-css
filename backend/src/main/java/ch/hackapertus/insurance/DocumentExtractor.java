@@ -17,8 +17,11 @@ final class DocumentExtractor {
 
     private DocumentExtractor() {}
 
-    static String extract(byte[] bytes, String contentType) {
-        String type = contentType == null ? "" : contentType.split(";", 2)[0].strip().toLowerCase(Locale.ROOT);
+    static String mediaType(String contentType) {
+        return contentType == null ? "" : contentType.split(";", 2)[0].strip().toLowerCase(Locale.ROOT);
+    }
+
+    static String extract(byte[] bytes, String type) {
         String text;
         if (type.equals("application/pdf")) {
             try (PDDocument document = Loader.loadPDF(bytes)) {
@@ -45,11 +48,15 @@ final class DocumentExtractor {
             }
             if (text.startsWith("\uFEFF")) text = text.substring(1);
         } else {
-            throw new IllegalArgumentException("Choose a PDF or UTF-8 TXT document.");
+            throw new IllegalArgumentException("Choose a PDF, UTF-8 TXT, PNG or JPEG file.");
         }
+        return validateText(text, "No readable text found. Scanned PDFs need a text-based version.");
+    }
+
+    static String validateText(String text, String emptyMessage) {
         text = text.strip();
         if (text.isEmpty()) {
-            throw new IllegalArgumentException("No readable text found. Scanned PDFs need a text-based version.");
+            throw new IllegalArgumentException(emptyMessage);
         }
         if (text.length() > MAX_TEXT_CHARACTERS) {
             throw new IllegalArgumentException("Use a document with at most 12,000 characters.");

@@ -4,7 +4,7 @@ import { firstValueFrom, timeout } from 'rxjs';
 import { API_CONFIG } from './api.config';
 
 export type Language = 'en' | 'de' | 'fr' | 'it';
-export type ReplyMode = 'answer' | 'clarify' | 'guidance' | 'handoff' | 'conversation';
+export type ReplyMode = 'answer' | 'clarify' | 'guidance' | 'handoff' | 'conversation' | 'document';
 
 export interface Source {
   title: string;
@@ -32,7 +32,13 @@ export interface Message {
 export class ChatApi {
   private readonly http = inject(HttpClient);
 
-  ask(question: string, context: { previous?: string; previousAnswer?: string; document?: string }): Promise<Reply> {
+  ask(question: string, context: {
+    language?: Language;
+    previous?: string;
+    previousAnswer?: string;
+    previousAnswerFromDocument?: boolean;
+    document?: string;
+  }): Promise<Reply> {
     return firstValueFrom(this.http.post<Reply>(
       API_CONFIG.ask, { question, ...context },
     ).pipe(timeout(45_000)));
