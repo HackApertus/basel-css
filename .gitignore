@@ -25,3 +25,9 @@ build/
 .DS_Store
 .idea/
 .vscode/
+
+# Locally retrieved website text
+data/insurance_index.json
+
+# Maven
+/target/

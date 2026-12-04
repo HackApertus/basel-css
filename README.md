@@ -75,7 +75,63 @@ The submission must:
 
 ## Getting started
 
-1. Click **Use this template** to create your own repository.
+The service runs on Java 21 and Spring Boot. Apertus 1.5 transcribes recordings
+and generates text answers. Apertus screens questions and prepares English
+search terms in one call. Lucene searches the local FOPH and myCSS index, and
+LangChain4j supplies the matching passages and validates the draft.
+
+Install Java 21 or newer and Maven. From the repository root:
+
+```sh
+cp .env.example .env
+mvn package
+java -jar target/insurance-assistant.jar ingest
+```
+
+Set `LLM_API_KEY` in the local `.env`. If the hackathon provides a Keera URL,
+set `LLM_BASE_URL` to the OpenAI-compatible base, including `/v1` when specified.
+Set `LLM_NAME` to the Apertus 1.5 model ID advertised by that endpoint. The endpoint
+must support audio input and JSON Schema response formatting on its chat
+completions route.
+
+Start the API service:
+
+```sh
+java -jar target/insurance-assistant.jar
+```
+
+Transcribe the bundled Basel recording from a second terminal:
+
+```sh
+curl -fsS --data-binary @data/02_basel_frage02.wav \
+  -H 'Content-Type: audio/wav' \
+  http://127.0.0.1:8080/api/transcribe
+```
+
+Transcription detects the spoken language by default. If you know it, add
+`?language=de`, `fr`, `it`, or `en` as a hint. For the fourth recording,
+send `data/04_french_frage04.wav` to `/api/transcribe?language=fr`.
+
+Send a transcript or a typed question to the answer endpoint:
+
+```sh
+curl -fsS -H 'Content-Type: application/json' \
+  -d '{"question":"Wie funktioniert der Selbstbehalt?","language":"de"}' \
+  http://127.0.0.1:8080/api/ask
+```
+
+The response includes the answer and source links. Choose German (`de`),
+French (`fr`), Italian (`it`), or English (`en`).
+
+Use only public questions and fictional recordings or amounts. Audio is sent to
+the configured Apertus endpoint for transcription. The checked transcript, selected
+public excerpts, and draft can also be sent there to answer and review the question.
+The service does not store conversations or recordings. Review the transcript
+before submitting it as a question.
+
+Re-run the `ingest` command to refresh the local index and restart the app to
+load it. The index is excluded from Git. The two HTTP endpoints available for
+future integration are documented in [the technical report](technical_report.md).
 
 ## License
 
