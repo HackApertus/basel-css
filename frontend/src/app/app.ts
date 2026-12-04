@@ -1,6 +1,13 @@
 import { afterEveryRender, Component, ElementRef, inject, OnDestroy, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ChatApi, Language, Message } from './chat-api';
+import {
+  appendTranscriptToDraft,
+  AttachedDocument,
+  getClarificationPrevious,
+  MAX_QUESTION_LENGTH,
+  validateAttachmentFile,
+} from './chat-core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { recordingToWav } from './audio';
 import { UI_TEXT } from './ui-text';
@@ -22,7 +29,7 @@ export class App implements OnDestroy {
   readonly error = signal('');
   readonly status = signal('');
   readonly messages = signal<Message[]>([]);
-  readonly document = signal<{ name: string; text: string } | null>(null);
+  readonly document = signal<AttachedDocument | null>(null);
   language: Language = 'en';
   draft = '';
   private recorder?: MediaRecorder;
@@ -31,7 +38,7 @@ export class App implements OnDestroy {
   private focusComposer = false;
   private renderedMessages = -1;
   private wasBusy = false;
-  private replyDocument: { name: string; text: string } | null | undefined = null;
+  private replyDocument: AttachedDocument | null | undefined = null;
 
   get ui() { return UI_TEXT[this.language]; }
 
@@ -74,14 +81,13 @@ export class App implements OnDestroy {
   async send(text = this.draft): Promise<void> {
     const question = text.trim();
     if (!question || this.busy() || this.recording()) return;
-    if (question.length > 1800) {
+    if (question.length > MAX_QUESTION_LENGTH) {
       this.error.set(this.ui.questionTooLong);
       return;
     }
     const history = this.messages();
     const document = this.document();
-    const previous = history.at(-1)?.mode === 'clarify' && this.replyDocument === document
-      ? history.at(-2)?.text : undefined;
+    const previous = getClarificationPrevious(history, document, this.replyDocument);
     this.error.set('');
     this.status.set('');
     this.draft = '';
@@ -116,19 +122,20 @@ export class App implements OnDestroy {
     if (!file || this.busy() || this.recording()) return;
     this.error.set('');
     this.status.set('');
-    if (file.size === 0) {
+    const validation = validateAttachmentFile(file);
+    if (validation.issue === 'empty') {
       this.error.set(this.ui.emptyFile);
       return;
     }
-    if (file.size > 5 * 1024 * 1024) {
+    if (validation.issue === 'tooLarge') {
       this.error.set(this.ui.tooLarge);
       return;
     }
-    const extension = file.name.split('.').at(-1)?.toLowerCase();
-    if (!extension || !['pdf', 'txt', 'wav', 'mp3'].includes(extension)) {
+    if (validation.issue === 'unsupported' || !validation.extension) {
       this.error.set(this.ui.fileUnsupported);
       return;
     }
+    const extension = validation.extension;
     const id = ++this.captureId;
     this.busy.set(true);
     const audio = extension === 'wav' || extension === 'mp3';
@@ -138,7 +145,7 @@ export class App implements OnDestroy {
         const result = await this.api.transcribe(file);
         if (id !== this.captureId) return;
         if (!result.transcript.trim()) throw new Error(this.ui.emptyTranscript);
-        this.draft = [this.draft.trim(), result.transcript.trim()].filter(Boolean).join(' ');
+        this.draft = appendTranscriptToDraft(this.draft, result.transcript);
         this.status.set(this.ui.transcriptReady);
       } else {
         const result = await this.api.extract(file, extension === 'pdf' ? 'application/pdf' : 'text/plain');
@@ -210,7 +217,7 @@ export class App implements OnDestroy {
           const result = await this.api.transcribe(audio);
           if (id !== this.captureId) return;
           if (!result.transcript.trim()) throw new Error(this.ui.emptyTranscript);
-          this.draft = [this.draft.trim(), result.transcript.trim()].filter(Boolean).join(' ');
+          this.draft = appendTranscriptToDraft(this.draft, result.transcript);
           this.status.set(this.ui.transcriptReady);
           this.focusComposer = true;
         } catch (error) {

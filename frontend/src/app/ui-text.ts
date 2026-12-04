@@ -1,4 +1,4 @@
-import { Language } from './chat-api';
+import type { Language } from './chat-core';
 
 const english = {
   page: 'Support page', title: 'Apertus support', hide: 'Hide chat', open: 'Open support chat',

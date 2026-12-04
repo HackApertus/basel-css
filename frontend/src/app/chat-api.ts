@@ -2,30 +2,9 @@ import { inject, Injectable } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { API_CONFIG } from './api.config';
+import type { Language, Message, Reply, ReplyMode, Source } from './chat-core';
 
-export type Language = 'en' | 'de' | 'fr' | 'it';
-export type ReplyMode = 'answer' | 'clarify' | 'guidance' | 'handoff' | 'conversation';
-
-export interface Source {
-  title: string;
-  url: string;
-  publisher: string;
-}
-
-export interface Reply {
-  mode: ReplyMode;
-  text: string;
-  sources: Source[];
-}
-
-export interface Message {
-  role: 'user' | 'assistant';
-  text: string;
-  mode?: ReplyMode;
-  language?: Language;
-  fileName?: string;
-  sources?: Source[];
-}
+export type { Language, Message, Reply, ReplyMode, Source };
 
 @Injectable({ providedIn: 'root' })
 export class ChatApi {
