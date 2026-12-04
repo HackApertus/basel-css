@@ -120,8 +120,10 @@ curl -fsS -H 'Content-Type: application/json' \
   http://127.0.0.1:8080/api/ask
 ```
 
-The response includes the answer and source links. Choose German (`de`),
-French (`fr`), Italian (`it`), or English (`en`).
+The response includes the answer and source links. Omit `language` to reply in
+the question’s detected language, or choose German (`de`), French (`fr`),
+Italian (`it`), or English (`en`). English is the fallback if the language
+cannot be determined.
 
 Use only public questions and fictional recordings or amounts. Audio is sent to
 the configured Apertus endpoint for transcription. The checked transcript, selected

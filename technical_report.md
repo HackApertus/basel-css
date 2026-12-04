@@ -25,7 +25,7 @@ The architecture priorities are traceable citations, a defined handoff when evid
 | HTTP endpoint | Request | Successful response |
 | --- | --- | --- |
 | `POST /api/transcribe` | WAV or MP3 bytes up to 5 MiB, with optional `language` hint (`de`, `fr`, `it`, `en`) | JSON object with `transcript` |
-| `POST /api/ask` | JSON with `question`, optional `language` (`de`, `fr`, `it`, `en`), and optional `previous` question. Each question field allows up to 1,800 UTF-16 units. | `mode`, `text`, and `sources` |
+| `POST /api/ask` | JSON with `question`, optional `language` (`de`, `fr`, `it`, `en`), and optional `previous` question. When omitted, the response language is detected from the question during screening, with English as the fallback. Each question field allows up to 1,800 UTF-16 units. | `mode`, `text`, and `sources` |
 
 Each source has a URL, title and publisher. The four modes are `answer`, `clarify`, `guidance`, and `handoff`. Invalid input yields 400, an oversized request yields 413, missing API configuration yields 503, and an endpoint failure yields 502.
 
@@ -97,6 +97,9 @@ returned an answer with a CSS citation. Transcription quality across the
 remaining recordings needs further testing.
 
 ## 11. Risks and technical debt
+
+Hypothetical calculations rely on Apertus and its answer checks. The service
+has no separate arithmetic validator.
 
 Live model quality, Swiss German transcription accuracy, inference latency, and on-premises serving need validation. Query preparation can mistranslate dialect or specialized terms, and keyword search can miss passages with different wording. Self-checks can miss unsupported claims. Identifier matching cannot cover all private information, especially in audio already sent for transcription. A public deployment needs its own access controls, limits, and endpoint data-handling review.
 
