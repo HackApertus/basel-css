@@ -5,10 +5,11 @@ import {
   type AttachedDocument,
   ChatApiError,
   extractDocument,
-  getClarificationPrevious,
   type Language,
   MAX_QUESTION_LENGTH,
+  MAX_FILE_BYTES,
   type Message,
+  type QuestionImage,
   transcribeAudio,
   validateAttachmentFile,
 } from '@frontend/chat-core';
@@ -28,7 +29,6 @@ import {
 } from '@iwsdk/core';
 import { AR_TEXT } from './ar-text.js';
 import { ChatbotState } from './chatbot-component.js';
-import { recognizeTextFromImage } from './ocr.js';
 import { SheetCaptureSystem } from './sheet-capture.js';
 import { DialogHandle, SheetCaptureStatus } from './sheet-component.js';
 
@@ -47,7 +47,7 @@ function toUiKitText(value: string): string {
 /**
  * Spatial Apertus support chatbot system directly powered by /frontend logic
  * (chat-core, ui-text, audio), movable via DialogHandle, and connected to
- * one-shot SheetCaptureSystem + OCR file extraction.
+ * one-shot camera capture with direct image questions.
  */
 export class ChatbotSystem extends createSystem({
   chatbot: { required: [ChatbotState] },
@@ -66,7 +66,13 @@ export class ChatbotSystem extends createSystem({
   private status = '';
   private error = '';
   private documentData: AttachedDocument | null = null;
-  private replyDocument: AttachedDocument | null | undefined = null;
+  private imageData: {
+    name: string;
+    image: QuestionImage;
+    previewWidth: number;
+    previewHeight: number;
+  } | null = null;
+  private replyAttachment: AttachedDocument | typeof this.imageData | undefined = null;
 
   private recorder?: MediaRecorder;
   private stream?: MediaStream;
@@ -137,6 +143,8 @@ export class ChatbotSystem extends createSystem({
   private errorText: UIKit.Text | null = null;
   private attachmentChip: UIKit.Container | null = null;
   private attachmentName: UIKit.Text | null = null;
+  private attachmentPreview: UIKit.Image | null = null;
+  private previewedImage: QuestionImage | null = null;
   private draftText: UIKit.Text | null = null;
   private captureInChatLabel: UIKit.Text | null = null;
   private attachBtn: UIKit.Container | null = null;
@@ -409,6 +417,9 @@ export class ChatbotSystem extends createSystem({
       panel.getElementById<UIKit.Container>('attachment-chip');
     this.attachmentName =
       panel.getElementById<UIKit.Text>('attachment-name');
+    this.attachmentPreview =
+      panel.getElementById<UIKit.Image>('attachment-preview');
+    this.previewedImage = null;
     this.draftText = panel.getElementById<UIKit.Text>('draft-text');
     this.captureInChatLabel = panel.getElementById<UIKit.Text>(
       'btn-capture-in-chat-label',
@@ -715,13 +726,11 @@ export class ChatbotSystem extends createSystem({
     }
   }
 
-  /**
-   * One-shot flow: capture a single photo frame of the sheet held near the
-   * headset, run OCR, and upload the extracted text as a file via /api/extract.
-   */
+  /** Capture a photo attachment; upload it only with the user's question. */
   async captureSheetToChatbot(): Promise<void> {
     if (this.busy || this.recording || !this.sheetCapture) return;
 
+    const id = ++this.captureId;
     this.open = true;
     this.error = '';
     this.busy = true;
@@ -738,6 +747,7 @@ export class ChatbotSystem extends createSystem({
 
     try {
       const canvas = await this.sheetCapture.captureOnce(inImmersiveXr);
+      if (id !== this.captureId) return;
       if (!canvas) {
         const capState = this.sheetCapture.getStatus();
         this.error = capState.detail || this.arUi.sheetUnavailable;
@@ -745,56 +755,57 @@ export class ChatbotSystem extends createSystem({
         return;
       }
 
-      await this.attachImageViaOcr(canvas, 'sheet-capture.txt');
+      const blob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (image) => image ? resolve(image) : reject(new Error(this.ui.fileError)),
+          'image/jpeg',
+          0.9,
+        );
+      });
+      await this.attachImage(new File([blob], 'sheet-capture.jpg', {
+        type: 'image/jpeg',
+      }), 'image/jpeg', id);
+    } catch (error) {
+      if (id === this.captureId) {
+        this.sheetCapture.setStatus(SheetCaptureStatus.Error);
+        this.error = this.requestError(error, this.ui.fileError);
+        this.status = '';
+      }
     } finally {
-      this.busy = false;
-      this.render();
+      if (id === this.captureId) {
+        this.busy = false;
+        this.render();
+      }
     }
   }
 
-  private async attachImageViaOcr(
-    source: HTMLCanvasElement | File,
-    fileName: string,
+  private async attachImage(
+    file: File,
+    mediaType: QuestionImage['mediaType'],
+    captureId: number,
   ): Promise<void> {
-    this.sheetCapture?.setStatus(SheetCaptureStatus.Reading);
-    this.status = this.arUi.sheetReading;
-    this.render();
-
-    let recognizedText: string;
-    try {
-      recognizedText = await recognizeTextFromImage(source, this.language);
-    } catch {
-      this.sheetCapture?.setStatus(SheetCaptureStatus.Error);
-      this.error = this.arUi.sheetOcrError;
-      this.status = '';
-      return;
-    }
-
-    if (!recognizedText) {
-      this.sheetCapture?.setStatus(SheetCaptureStatus.Error);
-      this.error = this.arUi.sheetEmptyOcr;
-      this.status = '';
-      return;
-    }
-
-    const txtFile = new File([recognizedText], fileName, {
-      type: 'text/plain',
+    if (file.size === 0) throw new Error(this.ui.emptyFile);
+    if (file.size > MAX_FILE_BYTES) throw new Error(this.ui.tooLarge);
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error(this.ui.fileError));
+      reader.readAsDataURL(file);
     });
-    const result = await extractDocument(txtFile, 'text/plain').catch(
-      (err: unknown) => {
-        this.sheetCapture?.setStatus(SheetCaptureStatus.Error);
-        this.error = this.requestError(err, this.ui.fileError);
-        this.status = '';
-        return null;
-      },
-    );
-    if (!result) return;
-
-    this.documentData = { name: fileName, text: result.text };
+    const preview = new Image();
+    preview.src = dataUrl;
+    await preview.decode();
+    if (captureId !== this.captureId) return;
+    this.imageData = {
+      name: file.name,
+      image: { mediaType, data: dataUrl.slice(dataUrl.indexOf(',') + 1) },
+      previewWidth: Math.min(80, 60 * preview.naturalWidth / preview.naturalHeight),
+      previewHeight: Math.min(60, 80 * preview.naturalHeight / preview.naturalWidth),
+    };
+    this.documentData = null;
     this.sheetCapture?.setStatus(SheetCaptureStatus.Attached, {
       captured: true,
-      fileName,
-      textLength: result.text.length,
+      fileName: file.name,
     });
     this.status = toUiKitText(this.ui.fileReady);
   }
@@ -895,11 +906,11 @@ export class ChatbotSystem extends createSystem({
     this.status = '';
     this.error = '';
     this.documentData = null;
-    this.replyDocument = null;
+    this.imageData = null;
+    this.replyAttachment = null;
     this.sheetCapture?.setStatus(SheetCaptureStatus.Idle, {
       captured: false,
       fileName: '',
-      textLength: 0,
     });
     if (this.typeInput) this.typeInput.value = '';
     this.render();
@@ -926,11 +937,11 @@ export class ChatbotSystem extends createSystem({
     }
 
     const doc = this.documentData;
-    const previous = getClarificationPrevious(
-      this.messages,
-      doc,
-      this.replyDocument,
-    );
+    const image = this.imageData;
+    const lastReply = this.messages[this.messages.length - 1];
+    const previousQuestion = this.messages[this.messages.length - 2]?.text;
+    const hasContext = lastReply?.role === 'assistant'
+      && (!(image ?? doc) || this.replyAttachment === (image ?? doc));
 
     this.error = '';
     this.status = '';
@@ -939,19 +950,21 @@ export class ChatbotSystem extends createSystem({
 
     this.messages = [
       ...this.messages,
-      { role: 'user', text: question, fileName: doc?.name },
+      { role: 'user', text: question, fileName: image?.name ?? doc?.name },
     ];
     this.busy = true;
     this.render();
 
     try {
-      const reply = await askQuestion(
-        question,
-        this.language,
-        previous,
-        doc?.text,
-      );
-      this.replyDocument = doc;
+      const reply = await askQuestion(question, {
+        language: this.language,
+        previous: hasContext ? previousQuestion : undefined,
+        previousAnswer: hasContext ? lastReply.text : undefined,
+        previousAnswerFromDocument: hasContext && lastReply.mode === 'document' ? true : undefined,
+        document: doc?.text,
+        image: image?.image,
+      });
+      this.replyAttachment = image ?? doc;
       this.messages = [
         ...this.messages,
         { role: 'assistant', ...reply, language: this.language },
@@ -998,15 +1011,12 @@ export class ChatbotSystem extends createSystem({
     const audio = extension === 'wav' || extension === 'mp3';
     const image =
       extension === 'png' || extension === 'jpg' || extension === 'jpeg';
-    this.status = image
-      ? this.arUi.sheetReading
-      : toUiKitText(audio ? this.ui.transcribing : this.ui.loadingFile);
+    this.status = toUiKitText(audio ? this.ui.transcribing : this.ui.loadingFile);
     this.render();
 
     try {
       if (image) {
-        const txtName = file.name.replace(/\.(png|jpe?g)$/iu, '.txt');
-        await this.attachImageViaOcr(file, txtName);
+        await this.attachImage(file, extension === 'png' ? 'image/png' : 'image/jpeg', id);
         return;
       }
       if (audio) {
@@ -1025,6 +1035,7 @@ export class ChatbotSystem extends createSystem({
         );
         if (id !== this.captureId) return;
         this.documentData = { name: file.name, text: result.text };
+        this.imageData = null;
         this.status = toUiKitText(this.ui.fileReady);
       }
     } catch (error) {
@@ -1047,13 +1058,13 @@ export class ChatbotSystem extends createSystem({
 
   removeDocument(): void {
     this.documentData = null;
-    this.replyDocument = undefined;
+    this.imageData = null;
+    this.replyAttachment = undefined;
     this.status = '';
     this.error = '';
     this.sheetCapture?.setStatus(SheetCaptureStatus.Idle, {
       captured: false,
       fileName: '',
-      textLength: 0,
     });
     this.render();
   }
@@ -1205,7 +1216,7 @@ export class ChatbotSystem extends createSystem({
       this.chatEntity.setValue(
         ChatbotState,
         'hasDocument',
-        this.documentData !== null,
+        this.documentData !== null || this.imageData !== null,
       );
       this.chatEntity.setValue(ChatbotState, 'privacyOpen', this.privacyOpen);
       this.chatEntity.setValue(ChatbotState, 'followView', this.followView);
@@ -1216,21 +1227,18 @@ export class ChatbotSystem extends createSystem({
       const dockText =
         capStatus.status === SheetCaptureStatus.Capturing
           ? ar.sheetCapturing
-          : capStatus.status === SheetCaptureStatus.Reading
-            ? ar.sheetReading
-            : capStatus.status === SheetCaptureStatus.Attached
-              ? `${ar.sheetAttached}: ${capStatus.lastFileName}`
-              : capStatus.status === SheetCaptureStatus.Unavailable
-                ? ar.sheetUnavailable
-                : ar.sheetPrompt;
+          : capStatus.status === SheetCaptureStatus.Attached
+            ? `${ar.sheetAttached}: ${capStatus.lastFileName}`
+            : capStatus.status === SheetCaptureStatus.Unavailable
+              ? ar.sheetUnavailable
+              : ar.sheetPrompt;
 
       this.sheetStatusText?.setProperties({ text: dockText });
       this.sheetStatusDot?.setProperties({
         backgroundColor:
           capStatus.status === SheetCaptureStatus.Attached
             ? '#3c8b65'
-            : capStatus.status === SheetCaptureStatus.Capturing ||
-                capStatus.status === SheetCaptureStatus.Reading
+            : capStatus.status === SheetCaptureStatus.Capturing
               ? '#d9822b'
               : capStatus.status === SheetCaptureStatus.Unavailable ||
                   capStatus.status === SheetCaptureStatus.Error
@@ -1364,10 +1372,21 @@ export class ChatbotSystem extends createSystem({
       text: this.error ? toUiKitText(this.error) : '.',
     });
 
-    if (this.documentData) {
+    const previewImage = this.imageData?.image ?? null;
+    if (previewImage !== this.previewedImage) {
+      this.attachmentPreview?.setProperties({
+        src: previewImage ? `data:${previewImage.mediaType};base64,${previewImage.data}` : undefined,
+        display: previewImage ? 'flex' : 'none',
+        width: this.imageData?.previewWidth,
+        height: this.imageData?.previewHeight,
+      });
+      this.previewedImage = previewImage;
+    }
+    const attachment = this.imageData ?? this.documentData;
+    if (attachment) {
       this.attachmentChip?.setProperties({ display: 'flex' });
       this.attachmentName?.setProperties({
-        text: toUiKitText(this.documentData.name),
+        text: toUiKitText(attachment.name),
       });
     } else {
       this.attachmentChip?.setProperties({ display: 'none' });

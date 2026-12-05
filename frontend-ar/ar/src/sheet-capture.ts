@@ -173,7 +173,6 @@ export class SheetCaptureSystem extends createSystem({
     options?: {
       captured?: boolean;
       fileName?: string;
-      textLength?: number;
       detail?: string;
     },
   ): void {
@@ -185,9 +184,6 @@ export class SheetCaptureSystem extends createSystem({
     }
     if (options?.fileName !== undefined) {
       detector.setValue(SheetDetector, 'lastFileName', options.fileName);
-    }
-    if (options?.textLength !== undefined) {
-      detector.setValue(SheetDetector, 'textLength', options.textLength);
     }
     if (options?.detail !== undefined) {
       this.statusDetail = options.detail;

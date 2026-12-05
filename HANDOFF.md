@@ -39,13 +39,13 @@ IWSDK has strict conventions (no direct `three` imports, native `*.iwsdk.scene.j
 - Exposes HTTP JSON endpoints on `127.0.0.1:8080` (`backend/src/main/java/ch/hackapertus/insurance/InsuranceApi.java`):
   - `POST /api/transcribe` — WAV or MP3 audio (up to 5 MiB), optional `?language=de|fr|it|en` -> `{ "transcript": "..." }`
   - `POST /api/extract` — PDF, UTF-8 TXT, PNG or JPEG (up to 5 MiB) -> `{ "text": "..." }`
-  - `POST /api/ask` — `{ question, language?, previous?, previousAnswer?, previousAnswerFromDocument?, document? }` -> `{ mode, text, sources, language? }`
-- **Image extraction:** PNG/JPEG inputs use the configured backend image reader. AR sheet photography still runs client-side OCR and uploads `sheet-capture.txt` (`text/plain`); the remote merge does not replace that capture path.
+  - `POST /api/ask` — `{ question, language?, previous?, previousAnswer?, previousAnswerFromDocument?, document?, image? }` -> `{ mode, text, sources, language? }`; `image` is `{ mediaType: "image/jpeg" | "image/png", data: "<raw base64>" }`.
+- **Direct photo questions:** AR keeps the captured JPEG in memory and submits its actual bytes with the question to `/api/ask`. No OCR, TXT conversion, or `/api/extract` call occurs for AR photos. PNG/JPEG extraction remains available for the Angular upload flow. Use fictional images without personal data: the complete photo goes to the configured model.
 - Configuration lives in `backend/.env` (copy from `backend/.env.example`: `LLM_NAME`, `LLM_BASE_URL`, `LLM_API_KEY`). Note: CSCS endpoint inference fails with HTTP `503` if `LLM_API_KEY` is missing.
 
 ### Shared Logic (`frontend/src/app/`)
 The AR app does **not** duplicate chatbot protocol or localization logic; it imports directly from `frontend/src/app/`:
-- `chat-core.ts` — `Language`, `ReplyMode`, `Source`, `Reply`, `Message`, `AttachedDocument`, `MAX_QUESTION_LENGTH` (1800), `MAX_FILE_BYTES` (5 MiB), `ChatApiError`, `validateAttachmentFile`, `getClarificationPrevious`, `appendTranscriptToDraft`, `askQuestion`, `transcribeAudio`, `extractDocument`.
+- `chat-core.ts` — shared API/types, including `QuestionContext`, `QuestionImage`, `askQuestion(question, context)`, attachment validation and voice transcription. Angular and AR share the same question/context contract.
 - `ui-text.ts` — `UI_TEXT` (`en`, `de`, `fr`, `it`).
 - `audio.ts` — `recordingToWav` (converts browser `MediaRecorder` WebM/MP4 blobs into mono PCM WAV for `/api/transcribe`).
 - `api.config.ts` — relative `/api/*` paths.
@@ -80,12 +80,12 @@ The AR app does **not** duplicate chatbot protocol or localization logic; it imp
    - **Grab pauses follow & remembers new offset:** Subscribing to `heldHandles` (`DialogHandle + Grabbed`) removes `Follower` while dragging (`qualify`), then on release (`disqualify`) computes the handle's new clamped position relative to `player.head` yaw (`updateFollowOffsetFromCurrentPose()`) and re-attaches `Follower` if `followView` is still `true`.
    - **Follow / Pinned toggle (`#btn-follow`):** Shown in XR on the dock; toggles `followView` between following the headset view (`Follow`) and staying pinned at a fixed world position (`Pinned`).
 
-3. **One-Shot Sheet Capture + OCR (`src/sheet-capture.ts`, `src/ocr.ts`)**
+3. **One-Shot Photo Attachment (`src/sheet-capture.ts`, `src/chatbot-system.ts`)**
    - Designed for a user holding a printed insurance bill/letter close to the headset ("reading" pose) and pressing **Capture Sheet** (`#btn-capture-sheet` on the dock or `#btn-capture-in-chat` inside the dialog). There is intentionally **no** periodic background screenshot polling.
    - `SheetCaptureSystem.captureOnce(inImmersiveXr)`:
      - Calls `navigator.mediaDevices.getUserMedia` directly (`CAMERA_PERMISSION_TIMEOUT_MS = 25000`), prefers `facingMode: { ideal: 'environment' }` and outward camera labels matching `/back|environment|rear|passthrough|world/iu`.
      - Waits for a single ready video frame, draws it onto an offscreen canvas, and stops all `MediaStreamTrack`s immediately.
-   - `ChatbotSystem.attachImageViaOcr()` runs `recognizeTextFromImage()` (`tesseract.js` using `eng`, `deu+eng`, `fra+eng`, `ita+eng`), creates `new File([recognizedText], 'sheet-capture.txt', { type: 'text/plain' })`, and uploads it through `extractDocument(txtFile, 'text/plain')` to `/api/extract`.
+   - `ChatbotSystem.captureSheetToChatbot()` encodes the canvas as `sheet-capture.jpg` (JPEG quality 0.9). `attachImage()` holds the photo in memory, replacing any text attachment. An uncropped, aspect-preserving thumbnail fits within 80 x 60 UI units beside the filename, including while uploading. **Voice → Stop** fills the editable question draft; **Send** posts the photo and question together to `/api/ask`. Capturing alone makes no API request. Follow-ups include the previous question/answer when using the same attachment, or no active attachment; replacing the attachment starts fresh context. A failed send retains the photo, preview and draft; Remove/New Chat clears them. Browser PNG/JPEG attachments use the same direct-image path.
    - **2D Camera Pre-Permission Button (`#btn-allow-camera`):** Meta Quest Browser often suppresses or times out system camera permission popups while already inside an immersive WebXR session. When in 2D (`NonImmersive`) and camera permission is not yet granted, the dock shows `#btn-allow-camera` calling `requestPermissionIn2D()`.
 
 4. **UI panels & 2D Companion Helpers**
@@ -119,6 +119,8 @@ npm run dev            # starts IWSDK managed Vite HTTPS server (port 8081) + br
   - `frontend`: `npx tsc --noEmit -p tsconfig.app.json` passes (exit `0`).
   - IWSDK XR emulator checks (Meta Quest 3 / `sunlit_living_room`) verified: `Dialog Move Handle` + dock + panel automatically follow moved headset pose (`Follower` active), `#btn-follow` toggles `ChatbotState.followView`, grabbing removes `Follower` during drag and restores updated `offsetPosition` on release, zero browser console errors.
 - **Continuous-follow verification:** In the Quest 3 browser emulator, an 8 cm headset translation previously left the handle at `x = 0`; with zero dead zones it moved to `x = 0.0797 m`. Opening the chat, pinning it during a further headset translation, re-enabling follow, and moving/turning the headset by 5° preserved panel/dock alignment and the follow toggle state. Physical-headset comfort remains to be checked.
+- **Initial direct-photo verification:** Quest emulator capture/voice/send controls with simulated media submitted a JPEG plus the transcribed question and made no `/api/extract` request; a failed send retained both for a successful retry. A real packaged backend against a local OpenAI-compatible fixture sent the original PNG and question in both answer/review calls. Invalid MIME/base64/format, empty images and image+document requests returned 400; oversized decoded images returned 413 without inference. Backend packaging, Angular production build and AR typecheck/build passed. Physical-headset testing remains outstanding; live-model verification follows below.
+- **Live photo-answer correction:** The configured Apertus 1.5 70B endpoint correctly drafted CHF 370 from a fictional bill, but the old plain-text image review answered the question again instead of returning ALLOW/BLOCK, causing a false handoff. The image review now requires a JSON-schema verdict and still fails closed on BLOCK, malformed/extra/duplicate fields, or truncation. The same image returned the correct document answer after the fix. A simulated-camera capture through the actual AR control, sent to the normal local backend/live model, returned CHF 370 and preserved context on a follow-up. Runtime checks verified the thumbnail during upload, failed-send retention, portrait aspect ratio and Remove/New Chat clearing. Backend package, AR typecheck/build and Angular build passed. Physical Quest camera accuracy remains unverified.
 - **Note on AI CLI / Sandbox:** `@iwsdk/cli` runtime commands (`iwsdk dev up/status`, `browser`, `xr`, `ecs`) communicate over Unix sockets in `/tmp/iwsdk-501/`, which may require running outside restricted sandboxes or in a regular terminal. Stop running sessions cleanly with `npm run dev:down`.
 
 ### Opening on Physical Meta Quest 3
@@ -138,15 +140,14 @@ npm run dev            # starts IWSDK managed Vite HTTPS server (port 8081) + br
 2. **Quest 3 camera permission / passthrough frame reliability**
    - `SheetCaptureSystem` relies on standard `navigator.mediaDevices.getUserMedia` because `iwsdk.config.json` has `world.features.camera: false`. On some Horizon OS / Meta Quest Browser builds, standard `getUserMedia` may either deny/timeout in XR (fixed partly by the 2D `Allow Camera` pre-prompt) or fail to expose outward passthrough cameras unless Quest Browser experimental camera flags / Horizon OS Passthrough Camera Access permissions are enabled. Test `Capture Sheet` on the actual Quest 3 headset with a printed paper sheet (`data/synthetic_leistungsabrechnung.pdf` printed or displayed) and confirm which video device is selected.
 
-3. **`tesseract.js` offline/bundled traineddata**
-   - Currently `src/ocr.ts` calls `createWorker(TESSERACT_LANG[language])` with default `tesseract.js` CDN loading for `.traineddata` and worker scripts. Under strict offline environments, firewall/CSP, or Quest offline testing, bundle the `.wasm` core + `.traineddata` (`eng`, `deu`, `fra`, `ita`) into `frontend-ar/ar/public/` and pass local paths to `createWorker()`.
-   - Additionally, add basic image preprocessing (contrast/grayscale/thresholding or central crop) on the captured canvas before `worker.recognize()` if OCR accuracy on real camera frames is noisy.
+3. **Image-capable inference**
+   - The configured model endpoint must accept image content and structured replies, including the image-review verdict. Photo requests contain the original image plus the user's question, not extracted document text. Live fictional-bill answering is verified; broader model accuracy and Quest camera quality still need hardware verification.
 
 4. **Live End-to-End Hardware & LLM Testing**
-   - Previous automated checks used the IWSDK Meta Quest 3 emulator (`iwer`) without a real paper camera feed or live `LLM_API_KEY` calls. Next step should run full E2E verification with:
+   - Automated checks used the IWSDK Meta Quest 3 emulator (`iwer`) with simulated camera media. Live image answering was checked against the configured model, but the physical paper/camera path still needs:
      1. Live Java backend (`LLM_API_KEY` set) + ingested Lucene index.
      2. Real Meta Quest 3 headset over ADB reverse.
-     3. Voice recording -> `/api/transcribe` -> `/api/ask` and **Capture Sheet** -> OCR -> `/api/extract` -> `/api/ask`.
+     3. **Capture Sheet** → JPEG attachment; **Voice → Stop** → `/api/transcribe`; **Send** → `/api/ask` with the JPEG and transcribed question together.
 
 5. **UIKit Chat UX Polish (`public/ui/chatbot.uikitml` & `src/chatbot-system.ts`)**
    - Currently only the last `4` messages render (`MAX_VISIBLE_MESSAGES = 4`) in fixed slots without scrollback, and source citations render as flattened plain text rather than selectable links or expandable cards.

@@ -92,7 +92,8 @@ final class InsuranceAssistant {
     );
 
     record Question(String question, String language, String previous, String document, String previousAnswer,
-                    boolean previousAnswerFromDocument) {}
+                    boolean previousAnswerFromDocument, QuestionImage image) {}
+    record QuestionImage(String mediaType, String data) {}
     record Source(String url, String title, String publisher) {}
     record Reply(String mode, String text, List<Source> sources, String language) {
         Reply(String mode, String text, List<Source> sources) {
@@ -166,6 +167,11 @@ final class InsuranceAssistant {
         if (previousAnswer.length() > MAX_PREVIOUS_ANSWER_CHARACTERS) {
             throw new IllegalArgumentException("Use a previous answer with at most 12,000 characters.");
         }
+        if (input.image() != null && !document.isEmpty()) {
+            throw new IllegalArgumentException("Attach either an image or document text, not both.");
+        }
+        var image = input.image() == null ? null
+                : ApertusImageReader.questionImage(input.image().data(), input.image().mediaType());
         String request = question;
         if (!previousQuestion.isEmpty() || !previousAnswer.isEmpty()) {
             request = "Previous question: " + previousQuestion + "\nPrevious answer: " + previousAnswer
@@ -174,7 +180,7 @@ final class InsuranceAssistant {
         if (IdentifierRedactor.containsIdentifier(request)) {
             return new Reply("handoff", locale.privacy(), List.of(PORTAL), language);
         }
-        if (!document.isEmpty()) {
+        if (image != null || !document.isEmpty()) {
             document = IdentifierRedactor.redact(document);
             if (input.language() == null) {
                 String detected = guardrails.screenQuestion(question, false, false).language();
@@ -183,7 +189,9 @@ final class InsuranceAssistant {
                     locale = LANGUAGES.get(language);
                 }
             }
-            var documentReply = guardrails.answerFromDocument(request, document, language, false);
+            var documentReply = image == null
+                    ? guardrails.answerFromDocument(request, document, language, false)
+                    : guardrails.answerFromImage(request, image, language);
             if (documentReply.decision() != AnswerGuardrails.DocumentDecision.OFFICIAL_SOURCES) {
                 return documentReply(documentReply, locale, language);
             }

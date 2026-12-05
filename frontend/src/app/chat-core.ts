@@ -36,6 +36,20 @@ export interface AttachedDocument {
   text: string;
 }
 
+export interface QuestionImage {
+  mediaType: 'image/jpeg' | 'image/png';
+  data: string;
+}
+
+export interface QuestionContext {
+  language?: Language;
+  previous?: string;
+  previousAnswer?: string;
+  previousAnswerFromDocument?: boolean;
+  document?: string;
+  image?: QuestionImage;
+}
+
 export const MAX_QUESTION_LENGTH = 1800;
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const SUPPORTED_FILE_EXTENSIONS = ['pdf', 'txt', 'wav', 'mp3'] as const;
@@ -48,17 +62,6 @@ export class ChatApiError extends Error {
     super(message);
     this.name = 'ChatApiError';
   }
-}
-
-export function getClarificationPrevious(
-  messages: readonly Message[],
-  activeDocument: AttachedDocument | null,
-  replyDocument: AttachedDocument | null | undefined,
-): string | undefined {
-  const last = messages[messages.length - 1];
-  return last?.mode === 'clarify' && replyDocument === activeDocument
-    ? messages[messages.length - 2]?.text
-    : undefined;
 }
 
 export function appendTranscriptToDraft(
@@ -118,16 +121,14 @@ async function parseJsonOrThrow<T>(response: Response): Promise<T> {
 
 export async function askQuestion(
   question: string,
-  language: Language,
-  previous?: string,
-  document?: string,
+  context: QuestionContext,
 ): Promise<Reply> {
   let response: Response;
   try {
     response = await fetch(API_CONFIG.ask, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question, language, previous, document }),
+      body: JSON.stringify({ question, ...context }),
     });
   } catch {
     throw new ChatApiError(0, 'Network request failed');

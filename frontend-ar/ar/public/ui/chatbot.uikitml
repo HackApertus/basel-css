@@ -509,6 +509,7 @@
     <span id="error-text" class="error-line" style="display: none">.</span>
 
     <div id="attachment-chip" class="attachment-chip" style="display: none">
+      <img id="attachment-preview" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==" style="display: none; width: 80px; height: 60px; object-fit: fill; flex-shrink: 0" />
       <span id="attachment-name" class="attachment-text">.</span>
       <button id="btn-remove-doc" class="attachment-remove">
         <span class="attachment-remove-text">x</span>

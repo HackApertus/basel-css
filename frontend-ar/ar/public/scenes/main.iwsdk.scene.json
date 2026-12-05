@@ -38,7 +38,6 @@
         "SheetDetector": {
           "status": "idle",
           "captured": false,
-          "textLength": 0,
           "lastFileName": ""
         }
       }

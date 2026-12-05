@@ -3,11 +3,8 @@ import type { Language } from '@frontend/chat-core';
 const arEnglish = {
   sheetPrompt: 'Hold sheet close to read, then capture',
   sheetCapturing: 'Capturing photo...',
-  sheetReading: 'Reading text from sheet...',
-  sheetAttached: 'Sheet captured as file',
+  sheetAttached: 'Photo attached',
   sheetUnavailable: 'Headset camera unavailable in browser',
-  sheetEmptyOcr: 'No readable text found. Hold the sheet closer and retry.',
-  sheetOcrError: 'Could not read text from the captured image.',
   captureBtn: 'Capture Sheet',
   allowCamBtn: 'Allow Camera',
   enterXr: 'Enter XR',
@@ -25,12 +22,8 @@ export const AR_TEXT: Record<Language, ArText> = {
   de: {
     sheetPrompt: 'Blatt nah vor das Headset halten und aufnehmen',
     sheetCapturing: 'Foto wird aufgenommen...',
-    sheetReading: 'Text wird vom Blatt gelesen...',
-    sheetAttached: 'Blatt als Datei angehaengt',
+    sheetAttached: 'Foto angehaengt',
     sheetUnavailable: 'Headset-Kamera im Browser nicht verfuegbar',
-    sheetEmptyOcr:
-      'Kein lesbarer Text erkannt. Blatt naeher halten und erneut versuchen.',
-    sheetOcrError: 'Text konnte nicht aus dem Bild gelesen werden.',
     captureBtn: 'Blatt aufnehmen',
     allowCamBtn: 'Kamera erlauben',
     enterXr: 'Enter XR',
@@ -43,12 +36,8 @@ export const AR_TEXT: Record<Language, ArText> = {
   fr: {
     sheetPrompt: 'Tenez la feuille pres du casque puis capturez',
     sheetCapturing: 'Capture de la photo...',
-    sheetReading: 'Lecture du texte de la feuille...',
-    sheetAttached: 'Feuille jointe en fichier',
+    sheetAttached: 'Photo jointe',
     sheetUnavailable: 'Camera du casque indisponible dans le navigateur',
-    sheetEmptyOcr:
-      'Aucun texte lisible detecte. Approchez la feuille et reessayez.',
-    sheetOcrError: 'Impossible de lire le texte de l image capturee.',
     captureBtn: 'Capturer feuille',
     allowCamBtn: 'Autoriser camera',
     enterXr: 'Enter XR',
@@ -61,12 +50,8 @@ export const AR_TEXT: Record<Language, ArText> = {
   it: {
     sheetPrompt: 'Tieni il foglio vicino al visore poi scatta',
     sheetCapturing: 'Acquisizione foto...',
-    sheetReading: 'Lettura testo dal foglio...',
-    sheetAttached: 'Foglio allegato come file',
+    sheetAttached: 'Foto allegata',
     sheetUnavailable: 'Fotocamera visore non disponibile nel browser',
-    sheetEmptyOcr:
-      'Nessun testo leggibile trovato. Avvicina il foglio e riprova.',
-    sheetOcrError: 'Impossibile leggere il testo dall immagine acquisita.',
     captureBtn: 'Scatta foglio',
     allowCamBtn: 'Consenti camera',
     enterXr: 'Enter XR',

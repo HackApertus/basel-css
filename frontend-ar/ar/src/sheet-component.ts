@@ -3,7 +3,6 @@ import { createComponent, Types } from '@iwsdk/core';
 export const SheetCaptureStatus = {
   Idle: 'idle',
   Capturing: 'capturing',
-  Reading: 'reading',
   Attached: 'attached',
   Unavailable: 'unavailable',
   Error: 'error',
@@ -19,7 +18,6 @@ export const SheetDetector = createComponent('SheetDetector', {
     default: SheetCaptureStatus.Idle,
   },
   captured: { type: Types.Boolean, default: false },
-  textLength: { type: Types.Int32, default: 0 },
   lastFileName: { type: Types.String, default: '' },
 });
 
