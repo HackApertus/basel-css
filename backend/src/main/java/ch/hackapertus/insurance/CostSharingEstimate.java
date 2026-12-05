@@ -7,11 +7,64 @@ import java.util.Locale;
 
 record CostSharingEstimate(BigDecimal coveredBill, BigDecimal remainingDeductible,
                            BigDecimal copaymentRate, BigDecimal remainingCopaymentCap) {
+    enum AmountField {
+        COVERED_BILL, REMAINING_DEDUCTIBLE;
+
+        String expandNumber(String reply) {
+            String number = reply.strip();
+            if (number.regionMatches(true, 0, "CHF ", 0, 4)) {
+                number = number.substring(4).strip();
+            }
+            try {
+                BigDecimal amount = new BigDecimal(number.replace(',', '.'));
+                if (amount.scale() < 0 || !isAmount(amount)
+                        || (this == COVERED_BILL && amount.signum() == 0)) {
+                    return reply;
+                }
+                return switch (this) {
+                    case COVERED_BILL -> "The covered bill amount is CHF " + amount.toPlainString() + ".";
+                    case REMAINING_DEDUCTIBLE -> "I still have CHF " + amount.toPlainString() + " of my deductible left.";
+                };
+            } catch (NumberFormatException exception) {
+                return reply;
+            }
+        }
+    }
+
+    AmountField missingAmount() {
+        return coveredBill == null ? AmountField.COVERED_BILL : AmountField.REMAINING_DEDUCTIBLE;
+    }
+
     boolean isValid() {
         return isAmount(coveredBill) && coveredBill.signum() > 0
                 && isAmount(remainingDeductible)
                 && isAmount(copaymentRate) && copaymentRate.compareTo(BigDecimal.ONE) <= 0
                 && (remainingCopaymentCap == null || isAmount(remainingCopaymentCap));
+    }
+
+    boolean needsAmount() {
+        return (coveredBill == null || remainingDeductible == null)
+                && (coveredBill == null || (isAmount(coveredBill) && coveredBill.signum() > 0))
+                && (remainingDeductible == null || isAmount(remainingDeductible));
+    }
+
+    String clarification(String language) {
+        if (coveredBill == null) {
+            return switch (language) {
+                case "de" -> "Wie hoch ist der gedeckte Rechnungsbetrag?";
+                case "gsw" -> "Wie höch isch de deckti Rächnigsbetrag?";
+                case "fr" -> "Quel est le montant couvert de la facture ?";
+                case "it" -> "Qual è l’importo coperto della fattura?";
+                default -> "How much of the bill is covered?";
+            };
+        }
+        return switch (language) {
+            case "de" -> "Wie viel von Ihrer Franchise ist in diesem Kalenderjahr noch offen?";
+            case "gsw" -> "Wie vil vo diner Franchise isch das Kalenderjohr no offe?";
+            case "fr" -> "Quel montant de votre franchise vous reste-t-il à payer cette année ?";
+            case "it" -> "Quanto ti resta da pagare della franchigia di quest’anno?";
+            default -> "How much of your deductible is still unpaid this calendar year?";
+        };
     }
 
     private static boolean isAmount(BigDecimal amount) {

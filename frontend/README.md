@@ -57,16 +57,16 @@ Component signals own transient UI state. `ChatApi` owns typed HTTP contracts. N
 | `src/app/app.ts` | Conversation, language, capture lifecycle, request state and errors |
 | `src/app/app.html`, `app.css` | Responsive widget, live conversation, labelled keyboard-accessible controls |
 | `src/app/chat-api.ts` | Backend request/response types and HTTP calls |
-| `src/app/ui-text.ts` | English, German, French and Italian widget text and suggested questions |
+| `src/app/ui-text.ts` | English, German, French and Italian interface text |
 | `src/app/audio.ts` | Local browser-recording conversion to WAV; 5 MiB limit |
 | `src/app/api.config.ts` | Same-origin endpoint paths |
 | `proxy.conf.json` | Development-only forwarding to Spring Boot |
 
 ### 6. Runtime view
 
-Text: trim and validate question → POST `ask` with optional active document text → append backend reply and expandable source links. Answer language is selectable: English, German, French or Italian. After a clarification, include the preceding user question only if the same document context is still active. Requests are serialized; failures preserve the question and attachment for retry.
+Text flows from the composer through `ChatApi` to `/api/ask`. The request can include the attached document text or the previous turn for a follow-up. When a bill estimate asks for a missing amount, the widget returns that field and the reply language with the next question. This lets a number answer the clarification directly. The widget shows the reply and its source links. Failed sends restore the draft and attachment.
 
-The language selector updates widget labels, prompts, suggestions and subsequent replies. Existing messages keep their original text and language; source titles remain as published. Changing language preserves the draft and clears stale transient status/errors. Speech transcription preserves the spoken language rather than translating it.
+The selector changes interface labels and preserves the draft and sent messages. The backend detects the answer language from the question. Source titles use their published wording.
 
 The updated backend screens intent before retrieval. Standalone greetings, farewells and thanks receive brief localized `answer` replies with no sources. Out-of-scope requests receive a localized scope reminder, not an invented insurance overview. A greeting that includes an actual insurance question still follows the sourced-answer path. Explicit language selection overrides backend language detection.
 
@@ -117,7 +117,7 @@ Subsequent live browser checks of the greeting/language fix used the configured 
 
 File-upload verification: both builds passed, plus five Java extraction regressions (PDF/Unicode text, malformed/binary/unsupported input, text/page boundaries, and password protection) and both WAV tests. Browser checks exercised the native file chooser, PDF/TXT extraction and document questions, WAV/MP3 transcript review/send, attachment replacement/removal, rejected files, draft retention, expandable sources/privacy, and French mobile fit. The actual Java service used a temporary local inference fixture for model-dependent flows: the configured live gateway returned an authentication error. No claim of successful live-model file answers or transcription is made for this run, and the fixture was removed.
 
-Only the launcher appears initially. The panel has a short greeting and two suggested questions. Hiding preserves the conversation. All returned sources are available through the Sources disclosure. `node --experimental-strip-types --test src/app/audio.spec.ts` covers WAV encoding.
+Only the launcher appears initially. The panel opens with a greeting and the composer. Hiding preserves the conversation. Returned sources are available through the Sources disclosure. `node --experimental-strip-types --test src/app/audio.spec.ts` covers WAV encoding.
 
 ### 11. Risks and technical debt
 

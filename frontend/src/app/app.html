@@ -16,11 +16,6 @@
       <div #log class="conversation" role="log" [attr.aria-label]="ui.conversation" aria-live="polite" aria-relevant="additions text" [attr.aria-busy]="busy()">
         @if (messages().length === 0) {
           <div class="bubble assistant">{{ ui.welcome }}</div>
-          <div class="suggestions" [attr.aria-label]="ui.suggestionsLabel">
-            @for (suggestion of ui.suggestions; track suggestion) {
-              <button type="button" [disabled]="busy() || recording()" (click)="send(suggestion, language)">{{ suggestion }} <span aria-hidden="true">↗</span></button>
-            }
-          </div>
         }
         @for (message of messages(); track $index) {
           <article class="message" [class.outgoing]="message.role === 'user'" [attr.lang]="message.language">

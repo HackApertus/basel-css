@@ -101,8 +101,8 @@ export class App implements OnDestroy {
     }
   }
 
-  async send(text = this.draft, language?: Language): Promise<void> {
-    const question = text.trim();
+  async send(): Promise<void> {
+    const question = this.draft.trim();
     if (!question || this.busy() || this.recording()) return;
     if (question.length > 1800) {
       this.error.set(this.ui.questionTooLong);
@@ -110,7 +110,7 @@ export class App implements OnDestroy {
     }
     const history = this.messages();
     const document = this.document();
-    const audioFileNames = text === this.draft ? this.audioFileNames : [];
+    const audioFileNames = this.audioFileNames;
     const fileNames = document ? [...audioFileNames, document.name] : audioFileNames;
     const lastReply = history.at(-1);
     const hasContext = lastReply?.role === 'assistant' && !document;
@@ -122,10 +122,11 @@ export class App implements OnDestroy {
     this.busy.set(true);
     try {
       const reply = await this.api.ask(question, {
-        language,
         previous: hasContext ? history.at(-2)?.text : undefined,
         previousAnswer: hasContext ? lastReply?.text : undefined,
         previousAnswerFromDocument: hasContext && lastReply?.mode === 'document' ? true : undefined,
+        previousMissingAmount: hasContext ? lastReply?.missingAmount : undefined,
+        previousReplyLanguage: hasContext && lastReply?.missingAmount ? lastReply.language : undefined,
         document: document?.text,
       });
       this.messages.update(messages => [...messages, { role: 'assistant', ...reply }]);

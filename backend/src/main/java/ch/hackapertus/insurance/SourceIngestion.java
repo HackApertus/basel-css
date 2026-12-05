@@ -21,6 +21,8 @@ final class SourceIngestion {
     private static final List<Page> PAGES = List.of(
             new Page("FOPH", FOPH + "health-insurance"),
             new Page("FOPH", FOPH + "health-insurance-for-people-resident-in-switzerland"),
+            new Page("FOPH", FOPH + "health-insurance-requirement-to-obtain-insurance-for-persons-resident-in-switzerland"),
+            new Page("FOPH", FOPH + "health-insurance-requirement-to-obtain-insurance"),
             new Page("FOPH", FOPH + "health-insurance-premiums-and-co-payment"),
             new Page("FOPH", FOPH + "health-insurance-optional-deductibles"),
             new Page("FOPH", FOPH + "premiums-and-costs-answers-to-frequently-asked-questions"),

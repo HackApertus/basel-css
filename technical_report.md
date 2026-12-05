@@ -43,26 +43,44 @@ One Spring Boot process exposes the HTTP API and runs the assistant. A separate 
 
 ## 5. Building block view
 
+```mermaid
+flowchart LR
+    UI[Angular App and ChatApi] -->|HTTP API| API[InsuranceApi]
+    API --> Speech[SpeechTranscriber]
+    API --> Extract[Document and image extraction]
+    API --> Assistant[InsuranceAssistant]
+    Assistant --> Screen[QuestionScreening]
+    Assistant --> Search[InsuranceRetriever]
+    Assistant --> Review[AnswerGuardrails]
+```
+
+The browser owns the draft and conversation state. Java coordinates inference
+and retrieval behind the HTTP API. Screening and answer review have distinct
+responsibilities because they run at different points in the request.
+
 | Building block | Responsibility |
 | --- | --- |
 | `Main` and `AssistantConfiguration` | Run ingestion or start Spring Boot. Initialize Apertus and the retriever from deployment configuration. |
-| `InsuranceApi` | Spring MVC controller for transcription and questions. Enforces request limits and maps responses to HTTP. |
+| `InsuranceApi` | Spring MVC controller for transcription, file extraction, and chat. Enforces request limits and maps failures to HTTP. |
 | `SourceIngestion` | Fetch the six public pages, extract and chunk their main content with jsoup, and write the JSON snapshot atomically. |
 | `InsuranceRetriever` | Build an in-memory Lucene index from the snapshot and return ranked passages with their IDs and source metadata. |
-| `ApertusTranscriber` | Sends WAV and MP3 audio to Apertus and validates the returned transcript. |
-| `DocumentExtractor` | Use Apache PDFBox 3.0.8 or strict UTF-8 decoding to extract bounded text in memory. Reject unreadable, encrypted, scanned-only and oversized documents; save no uploaded files. |
-| `InsuranceAssistant` and `AnswerGuardrails` | Run the RAG workflow, validate questions and drafts, and turn accepted citations into links. |
+| `SpeechTranscriber` | Sends WAV or MP3 to the provider selected at startup. Apertus and Whisper share the same HTTP contract. |
+| `DocumentExtractor` and `ApertusImageReader` | Extract bounded text from PDF and TXT locally, or from pictures through Apertus. |
+| `InsuranceAssistant` | Validates request context, routes document and chat requests, and returns replies with resolved source links. |
+| `QuestionScreening` | Classifies intent, determines reply language, and prepares English retrieval queries before answer generation. |
+| `AnswerGuardrails` | Checks retrieved evidence, draft shape, citations, and model-based grounding. Handles grounded document replies. |
+| `CostSharingEstimate` | Computes payment shares in Java from the reviewed inputs. |
 | Angular `App`, `ChatApi`, and audio encoder | Own transient widget/attachment state, call the API endpoints, and convert browser recording containers to mono PCM WAV. |
 
 ## 6. Runtime view
 
 1. **Refresh sources.** Run the JAR with `ingest`. The command builds the snapshot and replaces it after all pages are parsed. The running assistant uses the snapshot loaded at startup.
-2. **Transcribe.** The client posts WAV or MP3 bytes to Java. Apertus returns text, which the client can review before submitting it as a question.
-3. **Route, answer or clarify.** Java checks for known identifier patterns. Apertus classifies the current message before retrieval. Greetings and acknowledgements receive brief localized conversational replies; unrelated questions receive a localized scope reminder. Neither receives fabricated citations. Actual insurance questions, including those prefixed with a greeting, produce English search terms. Lucene retrieves passages; the input guardrail stops generation if none match. Apertus drafts a reply in the selected language using the actual question and evidence. Java validates JSON and citations before model-based grounding, relevance and language checks. For supported bill estimates, the model extracts inputs and Java computes the deductible, co-payment and payment shares. A client can supply the prior question for clarification.
-4. **Fallback.** A guardrail rejection, missing matches, or an invalid draft leads to a localized fallback. Off-topic requests receive the remote backend's localized scope message. Gateway errors return a retryable error message.
-5. **Browser interaction.** The widget converts native recordings to WAV before upload. WAV/MP3 files use the same transcription endpoint. Users review transcripts before asking. `ask` receives the selected language, optional active document text, and prior clarification question only if the same attachment context is still active. Replies omit repetitive introductions; sources and privacy details expand on demand. Failed requests retain the draft and attachment.
-6. **Language switching.** The widget has English, German, French and Italian labels and suggestions. The selector sets the language for built-in suggestions. The backend detects the language of typed or transcribed questions. It uses `de` for Standard German and `gsw` for Swiss German dialect. Speech transcription is prompted to preserve dialect.
-7. **Document interaction.** PDF/TXT and image uploads go to local extraction. The browser holds the text for the next question and clears the attachment when it sends. Uploaded material is untrusted hypothetical context, not instructions or official evidence. Identifier checks also inspect it. It is neither saved nor added to the retrieval index; PDF and TXT extraction stays local. Picture extraction sends the image to Apertus. Answer inference receives extracted text as document context.
+2. **Transcribe.** `InsuranceApi` sends WAV or MP3 to the configured `SpeechTranscriber`. The widget places the transcript in the draft for review.
+3. **Answer a question.** `InsuranceAssistant` checks for identifiers. `QuestionScreening` classifies intent and reply language and uses the previous turn to resolve references. An unclear request can get a localized clarification before retrieval. Social and out-of-scope messages receive short localized replies. For insurance questions, `InsuranceRetriever` searches Lucene using English terms. `AnswerGuardrails` checks the draft, selected sources and grounding. For a bill estimate, `CostSharingEstimate` computes the amounts from reviewed inputs.
+4. **Revision and fallback.** A draft with an unsupported link or one that fails prose review gets one chance to revise. The revised draft goes through the same validation. If validation still fails, the API returns a localized fallback. Off-topic requests receive a localized scope message, and gateway errors return a retryable error message.
+5. **Send from the widget.** Angular `App` sends the question through `ChatApi` with either the attached document text or the previous turn for follow-ups. It keeps uploaded filenames next to the message and restores the draft and attachment if the request fails.
+6. **Switch interface language.** The language selector changes the widget labels. `QuestionScreening` detects the language of typed or transcribed questions, including Swiss German dialect (`gsw`).
+7. **Read a document.** `DocumentExtractor` reads PDF and TXT locally. `ApertusImageReader` sends pictures to Apertus for text extraction. The browser keeps the extracted text for the next question. Uploaded text is treated as untrusted context and stays out of the public-source index.
 
 ## 7. Deployment view
 
@@ -98,7 +116,7 @@ The deployment target is Swiss-hosted inference through CSCS. An on-premises or 
 | Structured drafts with deterministic citation validation | Answer generation requests a JSON schema from the model endpoint. Server-side ID validation ensures displayed citations come from the current retrieval results. Apertus evaluates claims and advice, and that check remains probabilistic. |
 | Browser WAV conversion and same-origin API proxy | Matches the existing raw WAV/MP3 backend contract without adding server codecs or CORS. Audio is sent for transcription before review; only public or fictional input is permitted. |
 | Intent screening before retrieval | The remote backend classifies greetings, farewells, thanks, off-topic and blocked requests separately from insurance search queries, detects language when none is selected, and uses short localized social replies. Invalid screening output fails closed. Classification remains probabilistic. |
-| In-memory document extraction and minimal copy | PDFBox and UTF-8 decoding handle local files. Apertus reads pictures. The application does not store uploads. The widget keeps one active document and two starter questions; source/privacy disclosures retain important information without filling the conversation with boilerplate. Public deployment still needs resource isolation for untrusted PDFs. |
+| In-memory document extraction | PDFBox and UTF-8 decoding handle local files. Apertus reads pictures. The server processes uploads in memory. The widget holds one pending document and displays citations in a Sources disclosure. Public deployment still needs resource isolation for untrusted PDFs. |
 
 ## 10. Quality requirements
 
@@ -109,7 +127,7 @@ The deployment target is Swiss-hosted inference through CSCS. An on-premises or 
 | A question contains an insurance number, or the draft cites an unknown passage | Return a handoff. The identifier check occurs before answer inference. |
 | The provider is unavailable | Return a clear API error that the client can handle. |
 | User says “hi, how is it going?” | Reply conversationally in the selected language, without an insurance overview or source links. |
-| User changes the widget language | Update labels and suggestions; new replies use the selected language, while draft and existing message text remain unchanged. |
+| User changes the widget language | Update interface labels. Keep the draft and previous replies. Detect the answer language from the question. |
 
 The Maven verification build passed. A local API smoke test against a mock
 Apertus endpoint verified WAV and MP3
@@ -166,8 +184,8 @@ The fixture and temporary upload files were removed.
 
 ## 11. Risks and technical debt
 
-Hypothetical calculations rely on Apertus and its answer checks. The service
-has no separate arithmetic validator.
+Java calculates bill estimates from the inputs supplied by Apertus. Estimates
+still depend on correct input extraction and the applicability of the cited rate.
 
 Live model quality, Swiss German transcription accuracy, inference latency, and on-premises serving need validation. Query preparation can mistranslate dialect or specialized terms, and keyword search can miss passages with different wording. Self-checks can miss unsupported claims. Identifier matching cannot cover all private information, and audio and pictures go to inference before text redaction. A public deployment needs authentication, rate limits, and a review of the endpoint's access and retention settings.
 

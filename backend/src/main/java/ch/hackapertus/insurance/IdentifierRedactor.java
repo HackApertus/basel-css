@@ -32,7 +32,11 @@ final class IdentifierRedactor {
     private IdentifierRedactor() {}
 
     static boolean containsIdentifier(String text) {
-        return IDENTIFIER.matcher(text).find() || LABELED_NUMBER.matcher(text).find();
+        return IDENTIFIER.matcher(text).find() || containsLabeledNumber(text);
+    }
+
+    static boolean containsLabeledNumber(String text) {
+        return LABELED_NUMBER.matcher(text).find();
     }
 
     static String redact(String text) {

@@ -6,6 +6,7 @@ import { API_CONFIG } from './api.config';
 export type Language = 'en' | 'de' | 'fr' | 'it';
 export type ReplyLanguage = Language | 'gsw';
 export type ReplyMode = 'answer' | 'clarify' | 'guidance' | 'handoff' | 'conversation' | 'document';
+export type EstimateAmountField = 'COVERED_BILL' | 'REMAINING_DEDUCTIBLE';
 
 export interface Source {
   title: string;
@@ -18,6 +19,7 @@ export interface Reply {
   text: string;
   sources: Source[];
   language?: ReplyLanguage;
+  missingAmount?: EstimateAmountField;
 }
 
 export interface Message {
@@ -25,6 +27,7 @@ export interface Message {
   text: string;
   mode?: ReplyMode;
   language?: ReplyLanguage;
+  missingAmount?: EstimateAmountField;
   fileNames?: string[];
   sources?: Source[];
 }
@@ -34,10 +37,11 @@ export class ChatApi {
   private readonly http = inject(HttpClient);
 
   ask(question: string, context: {
-    language?: ReplyLanguage;
     previous?: string;
     previousAnswer?: string;
     previousAnswerFromDocument?: boolean;
+    previousMissingAmount?: EstimateAmountField;
+    previousReplyLanguage?: ReplyLanguage;
     document?: string;
   }): Promise<Reply> {
     return firstValueFrom(this.http.post<Reply>(
