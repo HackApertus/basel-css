@@ -15,9 +15,6 @@ h1 { font-size: 15px; letter-spacing: -.25px; margin: 0; }
 .conversation { flex: 1; overflow-y: auto; min-height: 0; padding: 25px 20px; scrollbar-width: thin; }
 .bubble { border-radius: 13px 13px 3px 13px; background: var(--teal); color: white; padding: 12px 14px; font-size: 12px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
 .bubble.assistant { background: #f1f5f3; color: #40534c; border-radius: 3px 13px 13px 13px; }
-.suggestions { display: grid; gap: 8px; margin-top: 20px; }
-.suggestions button { display: flex; justify-content: space-between; gap: 12px; padding: 11px 13px; background: white; border: 1px solid #dfe8e3; border-radius: 9px; text-align: left; font-size: 11px; color: var(--teal); }
-.suggestions button:hover { background: #f5f8f6; }
 .message { margin-top: 18px; max-width: 94%; }
 .message.outgoing { margin-left: auto; }
 .message-label { display: block; margin: 0 2px 5px; color: var(--muted); font-size: 10px; }

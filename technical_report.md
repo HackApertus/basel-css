@@ -13,7 +13,7 @@ Frontend setup and its arc42 details are in [frontend/README.md](frontend/README
 
 ## 2. Architecture constraints
 
-- Use Java 21, Spring Boot for HTTP, and LangChain4j with one Apertus 1.5 model for transcription, text generation, and model-based checks.
+- Use Java 21, Spring Boot for HTTP, and LangChain4j with Apertus 1.5 for text generation, model-based checks, and default transcription. Whisper is an optional transcription comparison behind a backend setting.
 - Restrict ingestion to allowlisted public FOPH and myCSS pages. Use public or fictional input for testing.
 - Return transcription and text answers as JSON. Use an Apertus endpoint with OpenAI-compatible chat completions, audio input, and JSON Schema response formatting.
 - Bind the HTTP service to loopback. Read the model ID, endpoint and API key from deployment configuration.
@@ -25,13 +25,14 @@ Frontend setup and its arc42 details are in [frontend/README.md](frontend/README
 | --- | --- |
 | Angular frontend / API client | Submits text, recordings or documents, lets users review transcripts, and displays concise replies with expandable sources. |
 | Public FOPH and CSS sites | The ingestion command fetches the allowlisted HTML pages over HTTPS. |
-| Apertus endpoint | The Java app sends audio for transcription and text for input screening, English search query generation, answer generation, and output checking. |
+| Apertus endpoint | The Java app sends audio when selected for transcription, images for text extraction, and text for screening, retrieval queries, answer generation, and output checks. |
+| Optional Whisper endpoint | With `STT_PROVIDER=whisper`, the Java app sends audio and a model ID to the configured transcription server. |
 | myCSS portal | The API can return a public portal link as a handoff. It has no integration with personal myCSS accounts. |
 
 | HTTP endpoint | Request | Successful response |
 | --- | --- | --- |
-| `POST /api/transcribe` | WAV or MP3 bytes up to 5 MiB, with optional `language` hint (`de`, `fr`, `it`, `en`) | JSON object with `transcript` |
-| `POST /api/ask` | JSON with `question`, optional `language` (`de`, `fr`, `it`, `en`), `previous`, `previousAnswer`, `previousAnswerFromDocument`, and either `document` text or `image: {mediaType, data}`. Image data is raw base64 PNG/JPEG, up to 5 MiB decoded and 20 megapixels. Questions allow 1,800 UTF-16 units and documents 12,000. The body permits base64 image bytes plus 128 KiB of text context. | `mode`, `text`, `sources`, and optional `language` |
+| `POST /api/transcribe` | WAV or MP3 bytes up to 5 MiB, with optional `language` hint (`de`, `gsw`, `fr`, `it`, `en`) | JSON object with `transcript` |
+| `POST /api/ask` | JSON with `question`, optional `language` (`de`, `gsw`, `fr`, `it`, `en`), `previous`, `previousAnswer`, `previousAnswerFromDocument`, `previousMissingAmount`, `previousReplyLanguage`, and either `document` text or `image: {mediaType, data}`. Image data is raw base64 PNG/JPEG, up to 5 MiB decoded and 20 megapixels. Questions allow 1,800 UTF-16 units and documents 12,000. The body permits base64 image bytes plus 128 KiB of text context. | `mode`, `text`, `sources`, reply `language`, and optional `missingAmount` |
 | `POST /api/extract` | PDF, UTF-8 TXT, PNG or JPEG bytes up to 5 MiB with the corresponding content type. PDFs require extractable text and at most 20 unencrypted pages. Images allow up to 20 megapixels. | JSON object with `text` |
 
 Each source has a URL, title and publisher. The backend returns `answer`, `clarify`, `guidance`, `handoff`, or `document` for attachment-grounded replies. Social replies use `answer` without citations. Invalid input yields 400, an oversized request yields 413, missing API configuration yields 503, and an endpoint failure yields 502.
@@ -42,27 +43,45 @@ One Spring Boot process exposes the HTTP API and runs the assistant. A separate 
 
 ## 5. Building block view
 
+```mermaid
+flowchart LR
+    UI[Angular App and ChatApi] -->|HTTP API| API[InsuranceApi]
+    API --> Speech[SpeechTranscriber]
+    API --> Extract[Document and image extraction]
+    API --> Assistant[InsuranceAssistant]
+    Assistant --> Screen[QuestionScreening]
+    Assistant --> Search[InsuranceRetriever]
+    Assistant --> Review[AnswerGuardrails]
+```
+
+The browser owns the draft and conversation state. Java coordinates inference
+and retrieval behind the HTTP API. Screening and answer review have distinct
+responsibilities because they run at different points in the request.
+
 | Building block | Responsibility |
 | --- | --- |
 | `Main` and `AssistantConfiguration` | Run ingestion or start Spring Boot. Initialize Apertus and the retriever from deployment configuration. |
-| `InsuranceApi` | Spring MVC controller for transcription and questions. Enforces request limits and maps responses to HTTP. |
+| `InsuranceApi` | Spring MVC controller for transcription, file extraction, and chat. Enforces request limits and maps failures to HTTP. |
 | `SourceIngestion` | Fetch the six public pages, extract and chunk their main content with jsoup, and write the JSON snapshot atomically. |
 | `InsuranceRetriever` | Build an in-memory Lucene index from the snapshot and return ranked passages with their IDs and source metadata. |
-| `ApertusTranscriber` | Sends WAV and MP3 audio to Apertus and validates the returned transcript. |
-| `DocumentExtractor` | Use Apache PDFBox 3.0.8 or strict UTF-8 decoding to extract bounded text in memory. Reject unreadable, encrypted, scanned-only and oversized documents; save no uploaded files. |
-| `InsuranceAssistant` and `AnswerGuardrails` | Run the RAG workflow, validate questions and drafts, and turn accepted citations into links. |
+| `SpeechTranscriber` | Sends WAV or MP3 to the provider selected at startup. Apertus and Whisper share the same HTTP contract. |
+| `DocumentExtractor` and `ApertusImageReader` | Extract bounded text from PDF and TXT locally, or from pictures through Apertus. |
+| `InsuranceAssistant` | Validates request context, routes document and chat requests, and returns replies with resolved source links. |
+| `QuestionScreening` | Classifies intent, determines reply language, and prepares English retrieval queries before answer generation. |
+| `AnswerGuardrails` | Checks retrieved evidence, draft shape, citations, and model-based grounding. Handles grounded document replies. |
+| `CostSharingEstimate` | Computes payment shares in Java from the reviewed inputs. |
 | Angular `App`, `ChatApi`, and audio encoder | Own transient widget/attachment state, call the API endpoints, and convert browser recording containers to mono PCM WAV. |
 
 ## 6. Runtime view
 
 1. **Refresh sources.** Run the JAR with `ingest`. The command builds the snapshot and replaces it after all pages are parsed. The running assistant uses the snapshot loaded at startup.
-2. **Transcribe.** The client posts WAV or MP3 bytes to Java. Apertus returns text, which the client can review before submitting it as a question.
-3. **Route, answer or clarify.** Java checks for known identifier patterns. Apertus classifies the current message before retrieval. Greetings and acknowledgements receive brief localized conversational replies; unrelated questions receive a localized scope reminder. Neither receives fabricated citations. Actual insurance questions, including those prefixed with a greeting, produce English search terms. Lucene retrieves passages; the input guardrail stops generation if none match. Apertus drafts a reply in the selected language using the actual question and evidence. Java validates JSON and citations before model-based grounding, relevance and language checks. For supported bill estimates, the model extracts inputs and Java computes the deductible, co-payment and payment shares. A client can supply the prior question for clarification.
-4. **Fallback.** A guardrail rejection, missing matches, or an invalid draft leads to a localized fallback. Off-topic requests receive the remote backend's localized scope message. Gateway errors return a retryable error message.
-5. **Browser interaction.** The widget converts native recordings to WAV before upload. WAV/MP3 files use the same transcription endpoint. Users review transcripts before asking. Both frontends use the shared question-context contract, including the previous question, previous answer and document-answer flag for follow-ups. New attachments exclude unrelated prior context. Replies omit repetitive introductions; sources and privacy details expand on demand. Failed requests retain the draft and attachment.
-6. **Language switching.** One TypeScript dictionary supplies English, German, French and Italian labels, short welcome text, suggestions and action feedback. The selected code is sent to the answer endpoint. Existing message text is not silently translated or resent; speech transcription preserves the spoken language.
-7. **Document interaction.** PDF/TXT and image uploads go to local extraction. The browser holds the text for the next question and clears the attachment when it sends. Uploaded material is untrusted hypothetical context, not instructions or official evidence. Identifier checks also inspect it. It is neither saved nor added to the retrieval index; PDF and TXT extraction stays local. Picture extraction sends the image to Apertus. Answer inference receives extracted text as document context.
-8. **Quest photo questions.** Capture Sheet retains a JPEG attachment in browser memory, without OCR or an extraction request. An aspect-preserving thumbnail fits within 80 x 60 UI units beside the filename and remains visible during upload and after failed sends. Voice recording is transcribed into a reviewable draft. Send posts the original image and question together to `/api/ask` for multimodal answering. The image safety review requires a JSON-schema ALLOW/BLOCK verdict; malformed or truncated reviews still reject the answer. Follow-ups retain the previous question/answer for the same photo. Attachment removal or a new chat clears the image and preview. Angular's existing extraction flow is unchanged.
+2. **Transcribe.** `InsuranceApi` sends WAV or MP3 to the configured `SpeechTranscriber`. The widget places the transcript in the draft for review.
+3. **Answer a question.** `InsuranceAssistant` checks for identifiers. `QuestionScreening` classifies intent and reply language and uses the previous turn to resolve references. An unclear request can get a localized clarification before retrieval. Social and out-of-scope messages receive short localized replies. For insurance questions, `InsuranceRetriever` searches Lucene using English terms. `AnswerGuardrails` checks the draft, selected sources and grounding. For a bill estimate, `CostSharingEstimate` computes the amounts from reviewed inputs.
+4. **Revision and fallback.** A draft with an unsupported link or one that fails prose review gets one chance to revise. The revised draft goes through the same validation. If validation still fails, the API returns a localized fallback. Off-topic requests receive a localized scope message, and gateway errors return a retryable error message.
+5. **Send from the widget.** Angular `App` sends the question through `ChatApi` with either the attached document text or the previous turn for follow-ups. It keeps uploaded filenames next to the message and restores the draft and attachment if the request fails.
+6. **Switch interface language.** The language selector changes the widget labels. `QuestionScreening` detects the language of typed or transcribed questions, including Swiss German dialect (`gsw`).
+7. **Read a document.** `DocumentExtractor` reads PDF and TXT locally. `ApertusImageReader` sends pictures to Apertus for text extraction. The browser keeps the extracted text for the next question. Uploaded text is treated as untrusted context and stays out of the public-source index.
+8. **Quest photo questions.** Capture Sheet retains a JPEG attachment in browser memory, without OCR or an extraction request. An aspect-preserving thumbnail fits within 80 x 60 UI units beside the filename and remains visible during upload and after failed sends. Voice recording is transcribed into a reviewable draft. Send posts the original image and question together to `/api/ask` for multimodal answering. The image safety review requires a JSON-schema ALLOW/BLOCK verdict; malformed or truncated reviews still reject the answer. Follow-ups retain the previous question/answer for the same photo. Attachment removal or a new chat clears the image and preview. Angular's existing extraction flow is unchanged. Both clients share the question-context contract.
 
 ## 7. Deployment view
 
@@ -82,7 +101,8 @@ The deployment target is Swiss-hosted inference through CSCS. An on-premises or 
 
 ## 8. Crosscutting concepts
 
-- **Privacy.** Use public or fictional input without identifiers. Audio goes to inference before transcript review. PDF/TXT extraction runs locally in memory; Angular picture extraction and Quest direct photo questions send the actual image to the configured endpoint. Identifier checks on text cannot redact pixels before image inference. Questions, prior context, document text, images, retrieved excerpts and drafts can reach inference. Request/response logging is disabled. Only the public index is stored; uploads are neither saved nor indexed.
+- **Data sent to inference.** With external inference, use public or fictional data. Audio goes to the selected transcription endpoint. Angular pictures go to Apertus for text extraction; Quest photo questions send the actual image directly with the question. These transfers precede text redaction; identifier checks cannot redact pixels. PDF and TXT extraction stays local. Answer requests can send the current question, prior turns, redacted document text, images, retrieved public excerpts, and drafts to Apertus.
+- **Application controls.** The API binds to loopback and reads its key from backend configuration. It limits request sizes and disables model payload logging and API response caching. Java checks common identifier patterns in messages and redacts them from document text. The application keeps the public index on disk and processes uploads and conversations in memory.
 - **Evidence.** Citations resolve through server-side passage IDs to FOPH or CSS pages. The snapshot generated from the public pages stays out of Git. Publisher terms apply to the source text. [FOPH cost sharing](https://www.bag.admin.ch/en/health-insurance-premiums-and-co-payment) · [myCSS](https://www.css.ch/en/private-customers/quick-easy/mycss-client-portal.html)
 - **Dependencies.** Apertus 1.5 8B supports transcription, query preparation, generation, and checking. The model card lists Apache 2.0 and an acceptable use policy. LangChain4j 1.23.0 provides retrieval and guardrail integration. Lucene 10.3.2 handles text analysis and search ranking. [Apertus model card](https://huggingface.co/swiss-ai/Apertus-v1.5-8B) · [LangChain4j](https://github.com/langchain4j/langchain4j) · [Apache Lucene](https://lucene.apache.org/core/10_3_2/)
 - **Document dependency.** Apache PDFBox 3.0.8 (Apache License 2.0) provides local PDF text extraction. Picture text extraction uses native Apertus image input on the configured inference endpoint. [Apache PDFBox](https://pdfbox.apache.org/)
@@ -97,7 +117,7 @@ The deployment target is Swiss-hosted inference through CSCS. An on-premises or 
 | Structured drafts with deterministic citation validation | Answer generation requests a JSON schema from the model endpoint. Server-side ID validation ensures displayed citations come from the current retrieval results. Apertus evaluates claims and advice, and that check remains probabilistic. |
 | Browser WAV conversion and same-origin API proxy | Matches the existing raw WAV/MP3 backend contract without adding server codecs or CORS. Audio is sent for transcription before review; only public or fictional input is permitted. |
 | Intent screening before retrieval | The remote backend classifies greetings, farewells, thanks, off-topic and blocked requests separately from insurance search queries, detects language when none is selected, and uses short localized social replies. Invalid screening output fails closed. Classification remains probabilistic. |
-| In-memory document extraction and minimal copy | PDFBox and UTF-8 decoding handle local files. Apertus reads pictures. The application does not store uploads. The widget keeps one active document and two starter questions; source/privacy disclosures retain important information without filling the conversation with boilerplate. Public deployment still needs resource isolation for untrusted PDFs. |
+| In-memory document extraction | PDFBox and UTF-8 decoding handle local files. Apertus reads pictures. The server processes uploads in memory. The widget holds one pending document and displays citations in a Sources disclosure. Public deployment still needs resource isolation for untrusted PDFs. |
 
 ## 10. Quality requirements
 
@@ -108,7 +128,7 @@ The deployment target is Swiss-hosted inference through CSCS. An on-premises or 
 | A question contains an insurance number, or the draft cites an unknown passage | Return a handoff. The identifier check occurs before answer inference. |
 | The provider is unavailable | Return a clear API error that the client can handle. |
 | User says “hi, how is it going?” | Reply conversationally in the selected language, without an insurance overview or source links. |
-| User changes the widget language | Update labels and suggestions; new replies use the selected language, while draft and existing message text remain unchanged. |
+| User changes the widget language | Update interface labels. Keep the draft and previous replies. Detect the answer language from the question. |
 
 The Maven verification build passed. A local API smoke test against a mock
 Apertus endpoint verified WAV and MP3
@@ -167,16 +187,15 @@ The fixture and temporary upload files were removed.
 
 ## 11. Risks and technical debt
 
-Hypothetical calculations rely on Apertus and its answer checks. The service
-has no separate arithmetic validator.
+Java calculates bill estimates from the inputs supplied by Apertus. Estimates
+still depend on correct input extraction and the applicability of the cited rate.
 
-Live model quality, Swiss German transcription accuracy, inference latency, and on-premises serving need validation. Query preparation can mistranslate dialect or specialized terms, and keyword search can miss passages with different wording. Self-checks can miss unsupported claims. Identifier matching cannot cover all private information, especially in audio already sent for transcription. A public deployment needs its own access controls, limits, and endpoint data-handling review.
+Live model quality, Swiss German transcription accuracy, inference latency, and on-premises serving need validation. Query preparation can mistranslate dialect or specialized terms, and keyword search can miss passages with different wording. Self-checks can miss unsupported claims. Identifier matching cannot cover all private information, and audio and pictures go to inference before text redaction. A public deployment needs authentication, rate limits, and a review of the endpoint's access and retention settings.
 
 File, page and extracted-text bounds do not guarantee bounded PDF parsing CPU
 or decompression memory. Public deployment requires parser resource isolation.
-Scanned/encrypted PDFs and non-UTF-8 text are rejected rather than pretending
-the document was read. Identifier checks can also reject synthetic documents
-that contain realistic-looking identifiers; no automatic redaction is implemented.
+Scanned-only or encrypted PDFs and non-UTF-8 text are rejected. Identifier
+redaction covers known patterns in document text.
 
 ## 12. Glossary
 

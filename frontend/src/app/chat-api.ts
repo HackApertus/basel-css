@@ -4,7 +4,9 @@ import { firstValueFrom, timeout } from 'rxjs';
 import { API_CONFIG } from './api.config';
 import type { QuestionContext, Reply } from './chat-core';
 
-export type { Language, Message, Reply, ReplyMode, Source } from './chat-core';
+export type {
+  Language, ReplyLanguage, EstimateAmountField, Message, Reply, ReplyMode, Source,
+} from './chat-core';
 
 @Injectable({ providedIn: 'root' })
 export class ChatApi {

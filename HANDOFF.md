@@ -21,8 +21,9 @@ apertus/
 
 ### Git Branches
 - `ar` tracks the AR app and shared chatbot core as ordinary files in the root repository.
-- `apertus-initial-setup` was fast-forwarded to upstream commit `467c5dd`, then merged into `ar`, preserving the backend updates and the local AR work.
+- Local AR/photo work was preserved in commit `69ff789`. Upstream `origin/apertus-initial-setup` through `ac41be4` was then merged into `ar`, retaining direct-image questions, thumbnails and view-following UI alongside upstream guardrails, follow-up resolution, language detection and configurable speech transcription.
 - The former empty nested repository metadata was backed up outside the project; `frontend-ar/ar` is no longer an independent repository.
+- Merge verification: backend Maven package, Angular build, and AR typecheck/build passed. An isolated merged backend returned French for an automatically detected French greeting and computed CHF 370 patient / CHF 630 insurer shares from an amount-only follow-up. Live synthetic photo requests reached the multimodal model: one returned a handoff; another returned CHF 370 with contradictory wording and an ALLOW verdict. Photo-answer quality remains inconsistent despite the preserved direct-image path. The isolated verification server was stopped; restart the normal backend to load the rebuilt JAR.
 
 ### Read Before Editing `frontend-ar/ar`
 IWSDK has strict conventions (no direct `three` imports, native `*.iwsdk.scene.json` scenes, UIKitML constraints, `getVectorView` for ECS vector fields, etc.). Read these before touching AR code:

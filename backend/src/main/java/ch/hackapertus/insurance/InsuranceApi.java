@@ -30,18 +30,20 @@ final class InsuranceApi {
     private static final System.Logger LOGGER = System.getLogger(InsuranceApi.class.getName());
 
     private final ObjectProvider<InsuranceAssistant> assistants;
+    private final SpeechTranscriber transcriber;
 
-    InsuranceApi(ObjectProvider<InsuranceAssistant> assistants) {
+    InsuranceApi(ObjectProvider<InsuranceAssistant> assistants, SpeechTranscriber transcriber) {
         this.assistants = assistants;
+        this.transcriber = transcriber;
     }
 
     @PostMapping("/transcribe")
     ResponseEntity<TranscriptResponse> transcribe(
             HttpServletRequest request, @RequestParam(name = "language", required = false) String language)
             throws IOException {
-        InsuranceAssistant assistant = configuredAssistant();
-        byte[] recording = readBody(request, MAX_FILE_BYTES);
-        return response(HttpStatus.OK, new TranscriptResponse(assistant.transcribe(recording, language)));
+        var recording = AudioRecording.parse(readBody(request, MAX_FILE_BYTES));
+        return response(HttpStatus.OK, new TranscriptResponse(
+                transcriber.transcribe(recording, AudioRecording.languageHint(language))));
     }
 
     @PostMapping("/extract")
@@ -103,7 +105,7 @@ final class InsuranceApi {
 
     @ExceptionHandler(RuntimeException.class)
     ResponseEntity<ErrorResponse> gatewayError(RuntimeException exception) {
-        LOGGER.log(System.Logger.Level.WARNING, "Apertus request failed ({0}).", exception.getClass().getSimpleName());
+        LOGGER.log(System.Logger.Level.WARNING, "Inference request failed ({0}).", exception.getClass().getSimpleName());
         return response(HttpStatus.BAD_GATEWAY,
                 new ErrorResponse("The assistant could not complete the request. Check the gateway, key and model."));
     }

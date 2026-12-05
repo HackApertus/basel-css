@@ -1,6 +1,8 @@
 import { API_CONFIG } from './api.config';
 
 export type Language = 'en' | 'de' | 'fr' | 'it';
+export type ReplyLanguage = Language | 'gsw';
+export type EstimateAmountField = 'COVERED_BILL' | 'REMAINING_DEDUCTIBLE';
 export type ReplyMode =
   | 'answer'
   | 'clarify'
@@ -19,15 +21,18 @@ export interface Reply {
   mode: ReplyMode;
   text: string;
   sources: Source[];
-  language?: Language;
+  language?: ReplyLanguage;
+  missingAmount?: EstimateAmountField;
 }
 
 export interface Message {
   role: 'user' | 'assistant';
   text: string;
   mode?: ReplyMode;
-  language?: Language;
+  language?: ReplyLanguage;
+  missingAmount?: EstimateAmountField;
   fileName?: string;
+  fileNames?: string[];
   sources?: Source[];
 }
 
@@ -46,6 +51,8 @@ export interface QuestionContext {
   previous?: string;
   previousAnswer?: string;
   previousAnswerFromDocument?: boolean;
+  previousMissingAmount?: EstimateAmountField;
+  previousReplyLanguage?: ReplyLanguage;
   document?: string;
   image?: QuestionImage;
 }
